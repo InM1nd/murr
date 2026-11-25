@@ -29,9 +29,9 @@ export default defineConfig({
       includeAssets: ['favicon.ico', 'apple-touch-icon-180x180.png', 'icon.svg'],
       manifest: {
         lang: 'uk',
-        name: 'Барсик — котик-компаньйон',
-        short_name: 'Барсик',
-        description: 'Затишна гра-тамагочі: доглядай за котом Барсиком.',
+        name: 'Murr — котик-компаньйон',
+        short_name: 'Murr',
+        description: 'Затишна гра-тамагочі: доглядай за своїм котиком.',
         theme_color: '#3b2620',
         background_color: '#2a1a16',
         display: 'standalone',
