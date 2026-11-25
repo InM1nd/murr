@@ -10,7 +10,8 @@
     "icons": "pwa-assets-generator --preset minimal-2023 public/icon.svg",
     "art": "node scripts/import-art.mjs",
     "bake": "node scripts/bake-model.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "models": "node scripts/models.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.10",

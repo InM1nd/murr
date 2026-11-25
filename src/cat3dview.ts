@@ -6,9 +6,10 @@
 
 import * as THREE from 'three';
 import { Cat3D, type PoseName } from './cat3d';
-import { makeBed, makeBowl, makeLamp, makeLitter, makePicture, makePlant, makeRug, makeShelf, type Bowl, type Lamp, type Litter } from './props3d';
+import { bowlFromModel, makeBed, makeBowl, makeLamp, makeLitter, makePicture, makePlant, makeRug, makeShelf, type Bowl, type Lamp, type Litter } from './props3d';
 import { findPath, type Obstacle, type Pt } from './scene/nav';
 import { QualityGovernor, TIERS, type QualitySetting, type Tier } from './scene/quality';
+import { propModel } from './scene/props';
 import { buildRoom, type Room3D, type Tod } from './scene/room3d';
 import { obstaclesOf, SLOTS, spotAt, WALKABLE, type SlotId, type Spot } from './scene/slots';
 import type { Mood } from './game';
@@ -185,7 +186,12 @@ export class Cat3DView {
       if (slot.on === 'floor' && slot.r > 0) this.blob(slot, slot.r * 1.25, slot.r * 1.05);
     };
     if (slots.rug) put('rug', makeRug());
-    if (slots.bowl) put('bowl', (this.bowl = makeBowl()).group, 0.72);
+    // a model built in Blender when there is one, the stand-in until it has loaded (or if it is missing)
+    const again = () => { this.furnished = null; };
+    if (slots.bowl) {
+      const model = propModel('bowl', again);
+      put('bowl', (this.bowl = model ? bowlFromModel(model) : makeBowl()).group, model ? 1 : 0.72);
+    }
     if (slots.bed) { const bed = makeBed(); put('bed', bed.group, 0.92); this.bedLift = bed.lift * 0.92; }
     if (slots.litter) put('litter', (this.litter = makeLitter()).group, 0.9);
     if (slots.lamp) put('lamp', (this.lamp = makeLamp()).group);

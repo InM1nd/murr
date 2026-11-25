@@ -88,6 +88,35 @@ export function makeBowl(): Bowl {
   };
 }
 
+/**
+ * The bowl built in Blender (models/props/bowl.py): same behaviour as the stand-in above.
+ * Its kibble is the part named "food", modelled as a full bowl.
+ */
+export function bowlFromModel(model: THREE.Group): Bowl {
+  const group = new THREE.Group();
+  group.add(model);
+  const food = model.getObjectByName('food');
+  let fill = -1, hop = -1;
+  return {
+    group,
+    setFill(f: number) {
+      if (!food || Math.abs(f - fill) < 0.01) return;
+      fill = f;
+      food.visible = f > 0.02;
+      food.position.y = -(1 - f) * 0.05;
+      food.scale.set(0.86 + f * 0.14, 0.45 + f * 0.55, 0.86 + f * 0.14);
+    },
+    bounce() { hop = 0; },
+    update(dt: number) {
+      if (hop < 0) return;
+      hop += dt * 3.2;
+      const k = Math.sin(Math.min(hop, 1) * Math.PI * 2) * (1 - Math.min(hop, 1));
+      group.scale.set(1 + k * 0.1, 1 - k * 0.14, 1 + k * 0.1);
+      if (hop >= 1) { hop = -1; group.scale.set(1, 1, 1); }
+    },
+  };
+}
+
 /** A round plush bed: a fat ring with a cushion inside. `lift` is how high the cat lies on it. */
 export function makeBed(): { group: THREE.Group; lift: number } {
   const group = new THREE.Group();
