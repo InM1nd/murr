@@ -1,0 +1,8 @@
+# Text files keep Unix line endings on every machine (the project is edited on Windows too).
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.webp binary
+*.glb binary
+*.ico binary
+*.woff2 binary

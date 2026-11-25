@@ -1,0 +1,29 @@
+{
+  "name": "barsik",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host",
+    "icons": "pwa-assets-generator --preset minimal-2023 public/icon.svg",
+    "art": "node scripts/import-art.mjs",
+    "bake": "node scripts/bake-model.mjs",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.10",
+    "@types/three": "^0.187.0",
+    "@vite-pwa/assets-generator": "^2.0.0",
+    "sharp": "^0.35.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@fontsource-variable/nunito": "^5.3.0",
+    "three": "^0.187.0"
+  }
+}

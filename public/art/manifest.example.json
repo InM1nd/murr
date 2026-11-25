@@ -1,0 +1,18 @@
+{
+  "room": {
+    "day": "rooms/soft-clay-day.webp",
+    "eve": "rooms/soft-clay-eve.webp",
+    "night": "rooms/soft-clay-night.webp"
+  },
+  "hideProceduralProps": false,
+  "cat": {
+    "calm": "cat/calm.webm",
+    "hungry": "cat/hungry.webm",
+    "angry": "cat/angry.webm",
+    "purr": "cat/purr.webm",
+    "eat": "cat/eat.webm",
+    "play": "cat/play.webm",
+    "sleep": "cat/sleep.webm",
+    "sleepy": "cat/sleepy.webm"
+  }
+}

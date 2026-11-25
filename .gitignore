@@ -1,0 +1,12 @@
+node_modules
+dist
+dev-dist
+art-inbox/*
+!art-inbox/.gitkeep
+.shots
+
+# local-only settings and OS clutter
+.claude/settings.local.json
+*.local
+.DS_Store
+Thumbs.db

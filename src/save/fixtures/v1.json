@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "name": "Мурзик",
+  "bornAt": 1795000000000,
+  "lastTick": 1795600000000,
+  "stats": { "satiety": 41.5, "fun": 63, "clean": 22, "rest": 88, "mood": 71.25 },
+  "trust": 47,
+  "asleep": true,
+  "lightsOn": false,
+  "bowl": 0.35,
+  "gifts": ["mouse", "yarn", "coin"],
+  "pendingGift": "shell"
+}

@@ -1,0 +1,14 @@
+{
+  "room": {},
+  "hideProceduralProps": false,
+  "cat": {
+    "calm": "cat/calm.webp",
+    "hungry": "cat/hungry.webp",
+    "angry": "cat/angry.webp",
+    "purr": "cat/purr.webp",
+    "eat": "cat/eat.webp",
+    "play": "cat/play.webp",
+    "sleep": "cat/sleep.webp"
+  },
+  "props": {}
+}

@@ -1,0 +1,321 @@
+// The 3D world of the game: one WebGL canvas over the whole stage that holds the room
+// (scene/room3d.ts), the furniture standing in its slots (scene/slots.ts), and the cat,
+// who walks between them along paths that go round the furniture (scene/nav.ts).
+// Game moods are translated into places, poses and expressions here.
+// Spec: docs/specs/01-scene.md.
+
+import * as THREE from 'three';
+import { Cat3D, type PoseName } from './cat3d';
+import { makeBed, makeBowl, makeLamp, makeLitter, makePicture, makePlant, makeRug, makeShelf, type Bowl, type Lamp, type Litter } from './props3d';
+import { findPath, type Obstacle, type Pt } from './scene/nav';
+import { QualityGovernor, TIERS, type QualitySetting, type Tier } from './scene/quality';
+import { buildRoom, type Room3D, type Tod } from './scene/room3d';
+import { obstaclesOf, SLOTS, spotAt, WALKABLE, type SlotId, type Spot } from './scene/slots';
+import type { Mood } from './game';
+
+export type { Spot };
+
+// The stage in its own units, and how the 3D floor lines up with it: the cat's home lands
+// on HOME, and there one cat unit (the cat is ~2 tall) is UNIT stage pixels — so the
+// sitting cat is about a quarter of the stage tall and the room around it is in view.
+const SW = 400, SH = 620;
+const HOME = { x: 200, y: 540 }, UNIT = 85;
+/** The page's touch box for the cat was drawn for a cat this big (stage px per unit). */
+const BOX_UNIT = 136;
+const WALK_SPEED = 2.0;
+
+interface MoodLook { pose: PoseName; closed?: number; happy?: number; angry?: number; half?: number; pupil?: number; tail: number; yaw?: number; lookY?: number; shiver?: number }
+const LOOKS: Record<Mood, MoodLook> = {
+  calm: { pose: 'sit', tail: 0.2 },
+  hungry: { pose: 'sit', tail: 0.5, lookY: -0.7, pupil: 1.2 },
+  angry: { pose: 'angry', angry: 1, tail: 1, pupil: 0.62 },
+  purr: { pose: 'sit', happy: 1, tail: 0.12, shiver: 1, lookY: -0.25 },
+  eat: { pose: 'eat', happy: 1, tail: 0.3 },
+  play: { pose: 'bow', tail: 0.85, pupil: 1.32 },
+  sleep: { pose: 'lie', closed: 1, tail: 0, yaw: -0.95 },
+  sleepy: { pose: 'sit', tail: 0.08, lookY: 0.55, half: 1, pupil: 0.9 },
+};
+const REST_YAW = 0.2;   // sitting, the cat is turned a touch to one side: nicer than dead-on
+
+/** A soft round patch, dark in the middle and fading out. */
+function blobTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(53, 22, 10, 0.5)');
+  grad.addColorStop(0.6, 'rgba(53, 22, 10, 0.22)');
+  grad.addColorStop(1, 'rgba(53, 22, 10, 0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+
+export class Cat3DView {
+  canvas = document.createElement('canvas');
+  cat!: Cat3D;
+  ready = false;
+  private renderer!: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(48, SW / SH, 0.5, 80);
+  private sun = new THREE.DirectionalLight(0xfff0dc, 2.2);
+  private sky = new THREE.HemisphereLight(0xfff6ea, 0xe0a878, 1.9);
+  private room!: Room3D;
+  private bowl: Bowl | null = null;
+  private litter: Litter | null = null;
+  private lamp: Lamp | null = null;
+  /** What stands in the slots right now, and the object of the save it was built from. */
+  private furniture = new THREE.Group();
+  private furnished: unknown = null;
+  private obstacles: Obstacle[] = [];
+  private bedLift = 0;
+  private mood: Mood = 'calm';
+  private pos = new THREE.Vector3();
+  private spot: Spot = 'home';
+  private path: Pt[] = [];
+  private placed = false;
+  private lift = 0;
+  private playYaw: number | null = null;
+  private pixel = 0;
+  private lightKey = '';
+  /** Decides how much the scene may cost; phones start in the middle, desktops at the top. */
+  private quality = new QualityGovernor(matchMedia('(pointer: coarse)').matches ? 'mid' : 'high');
+  /** Soft dark patches under things: stand in for real shadows on the low tier. */
+  private blobMap = blobTexture();
+  private blobs = new THREE.Group();
+  private catBlob!: THREE.Mesh;
+  /** Room lights are off: pupils go wide. */
+  dark = false;
+  private v = new THREE.Vector3();
+  private lookN: [number, number] = [0, 0];
+
+  constructor(private host: HTMLElement) {
+    this.canvas.className = 'cat-3d';
+    Object.assign(this.canvas.style, { left: '0', top: '0', width: `${SW}px`, height: `${SH}px` });
+    this.aimCamera();
+  }
+
+  /** Point the camera so the home spot and the cat's size match the stage. */
+  private aimCamera() {
+    const cam = this.camera;
+    cam.position.set(0, 4.4, 8);
+    let ty = 1.2;
+    for (let i = 0; i < 60; i++) {
+      cam.lookAt(0, ty, -1); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+      const o = this.toStage(this.v.set(0, 0, 0)), u = this.toStage(this.v.set(0, 1, 0));
+      ty += (HOME.y - o.y) * 0.01;
+      cam.fov *= 1 + ((o.y - u.y) / UNIT - 1) * 0.5;
+    }
+  }
+
+  /** A point of the 3D scene in stage units. */
+  toStage(p: THREE.Vector3): { x: number; y: number } {
+    const q = p.clone().project(this.camera);
+    return { x: (q.x * 0.5 + 0.5) * SW, y: (1 - (q.y * 0.5 + 0.5)) * SH };
+  }
+  /** Stage pixels per cat unit at a point on the floor: how big things look there. */
+  private unitAt(p: Pt): number {
+    return this.toStage(this.v.set(p.x, 0, p.z)).y - this.toStage(this.v.set(p.x, 1, p.z)).y;
+  }
+  /** Where a thing stands on the stage (for sparkles, crumbs and the like). */
+  stageOf(what: SlotId): { x: number; y: number } {
+    return this.toStage(this.v.set(SLOTS[what].x, 0, SLOTS[what].z));
+  }
+  /** Where the cat is on the stage, and how many stage pixels one cat unit is there. */
+  catStage(): { x: number; y: number; unit: number } {
+    return { ...this.toStage(this.pos), unit: this.unitAt({ x: this.pos.x, z: this.pos.z }) };
+  }
+
+  async load(): Promise<boolean> {
+    try {
+      this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, alpha: true, antialias: true, premultipliedAlpha: true });
+      this.renderer.setClearColor(0x000000, 0);
+      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      this.cat = await Cat3D.load('/models/', { shells: TIERS.high.fur });
+      this.cat.setPose('sit', 0.01);
+
+      // light: one soft key that throws the shadows, and the room's bounce
+      const s = this.sun;
+      s.castShadow = true;
+      Object.assign(s.shadow.camera, { left: -5.5, right: 5.5, top: 6.5, bottom: -6.5, near: 1, far: 30 });
+      s.shadow.camera.updateProjectionMatrix();
+      s.shadow.bias = -0.0006; s.shadow.normalBias = 0.03;
+      s.target.position.set(0, 0, -2.4);
+
+      this.room = buildRoom();
+      this.catBlob = this.blob({ x: 0, z: 0 }, 0.8, 0.6);
+      this.scene.add(this.room.group, this.furniture, this.blobs, this.cat.group, s, s.target, this.sky);
+
+      this.host.parentElement!.insertBefore(this.canvas, this.host);
+      this.setLight('day', true, 'clear');
+      this.applyTier(this.quality.tier);
+      this.ready = true;
+      return true;
+    } catch (err) {
+      console.warn('3D cat unavailable, falling back to pictures', err);
+      return false;
+    }
+  }
+
+  private blob(at: Pt, rx: number, rz: number): THREE.Mesh {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: this.blobMap, transparent: true, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2; m.position.set(at.x, 0.02, at.z); m.scale.set(rx, rz, 1); m.renderOrder = -1;
+    this.blobs.add(m);
+    return m;
+  }
+
+  /**
+   * Put into the room what the save says stands in each slot. Cheap to call every frame:
+   * it only rebuilds when handed a different object, so whoever changes the furniture
+   * must replace `room.slots` rather than edit it in place.
+   * (Until real models arrive, each slot has one stand-in whatever the item is.)
+   */
+  furnish(slots: Readonly<Record<string, string | null | undefined>>) {
+    if (!this.ready || slots === this.furnished) return;
+    this.furnished = slots;
+    this.furniture.clear();
+    for (const b of [...this.blobs.children]) if (b !== this.catBlob) this.blobs.remove(b);
+    this.bowl = this.litter = this.lamp = null;
+    const put = (id: SlotId, o: THREE.Object3D, size = 1) => {
+      const slot = SLOTS[id], h = new THREE.Group();
+      h.add(o); h.scale.setScalar(size); h.rotation.y = slot.turn ?? 0;
+      h.position.set(slot.x, slot.on === 'wall' ? slot.y ?? 0 : 0, slot.z);
+      this.furniture.add(h);
+      if (slot.on === 'floor' && slot.r > 0) this.blob(slot, slot.r * 1.25, slot.r * 1.05);
+    };
+    if (slots.rug) put('rug', makeRug());
+    if (slots.bowl) put('bowl', (this.bowl = makeBowl()).group, 0.72);
+    if (slots.bed) { const bed = makeBed(); put('bed', bed.group, 0.92); this.bedLift = bed.lift * 0.92; }
+    if (slots.litter) put('litter', (this.litter = makeLitter()).group, 0.9);
+    if (slots.lamp) put('lamp', (this.lamp = makeLamp()).group);
+    if (slots.plant) put('plant', makePlant());
+    if (slots.shelf) put('shelf', makeShelf());
+    if (slots.picture) put('picture', makePicture());
+    this.obstacles = obstaclesOf(slots);
+    this.lightKey = '';                 // the new lamp needs to be told whether it is on
+    this.applyTier(this.quality.tier);
+  }
+
+  /** The player's graphics setting ('auto' lets the game choose by frame rate). */
+  setQuality(setting: QualitySetting) { if (this.quality.set(setting) && this.ready) this.applyTier(this.quality.tier); }
+  /** For the debug read-out. */
+  qualityInfo() { return { tier: this.quality.tier, fps: Math.round(this.quality.fps) }; }
+
+  private applyTier(tier: Tier) {
+    const q = TIERS[tier];
+    this.cat.setFur(q.fur);
+    const real = q.shadow > 0;
+    this.sun.castShadow = real;
+    if (real && this.sun.shadow.mapSize.x !== q.shadow) {
+      this.sun.shadow.mapSize.set(q.shadow, q.shadow);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;        // rebuilt at the new size on the next frame
+    }
+    this.blobs.visible = !real;
+    this.pixel = 0;                      // the drawing buffer is resized on the next frame
+  }
+
+  /** Keep the drawing buffer sharp for the current on-screen size. */
+  private resize(stageScale: number) {
+    const px = Math.min(TIERS[this.quality.tier].pixel, Math.min(2, window.devicePixelRatio || 1) * stageScale);
+    if (Math.abs(px - this.pixel) < 0.05) return;
+    this.pixel = px;
+    this.renderer.setSize(Math.round(SW * px), Math.round(SH * px), false);
+  }
+
+  setMood(mood: Mood) { this.mood = mood; }
+  /** Where the cat should be; it walks there on its own, round the furniture. */
+  goTo(spot: Spot) {
+    if (spot === this.spot && this.placed) return;
+    this.spot = spot;
+    this.path = this.placed ? findPath({ x: this.pos.x, z: this.pos.z }, spotAt(spot), this.obstacles, WALKABLE) : [];
+  }
+  /** nx, ny in -1..1 relative to the cat (viewer's right / down are positive). */
+  look(nx: number, ny: number) { this.lookN = [nx, ny]; }
+  /** While playing, the body turns towards the toy (-1..1 across the screen), or null to stop. */
+  aimAt(nx: number | null) { this.playYaw = nx === null ? null : nx * 0.9; }
+  pounce(dir: number) { this.cat?.hop(dir); }
+  boop() { this.cat?.boop(); }
+  setBowl(fill: number) { this.bowl?.setFill(fill); }
+  bounceBowl() { this.bowl?.bounce(); }
+  /** clean: 0..100, as in the game. */
+  setClean(clean: number) { this.litter?.setDirt(Math.ceil((100 - clean) / 22)); }
+
+  /** Time of day, the lamp and the weather: where the light comes from and what is outside. */
+  setLight(tod: Tod, lampOn: boolean, weather: 'rain' | 'clear') {
+    const key = `${tod}${lampOn}${weather}`;
+    if (key === this.lightKey || !this.room) return;
+    this.lightKey = key;
+    this.room.setScene(tod, weather);
+    this.lamp?.setOn(lampOn);
+    const byLamp = tod !== 'day' && lampOn;
+    // by day the light comes from the window's side of the room, a little in front, so the walls are lit too;
+    // in the evening the floor lamp in the back right corner takes over
+    if (byLamp) this.sun.position.set(SLOTS.lamp.x + 1.2, 6, SLOTS.lamp.z + 1.5);
+    else this.sun.position.set(SLOTS.window.x + 4, 8.5, 1.5);
+    this.sun.color.set(byLamp ? 0xffd9a8 : tod === 'day' ? 0xfff0dc : 0xcdd6ff);
+    const dim = (tod !== 'day' && !lampOn) || (tod === 'day' && weather === 'rain');
+    this.sun.intensity = dim ? 1.0 : 2.2;
+    this.sky.intensity = dim ? 1.4 : 1.9;
+  }
+
+  update(dt: number, stageScale: number, _catScale: number, twitchy: boolean) {
+    if (!this.ready) return;
+    const moved = this.quality.frame(dt * 1000);
+    if (moved) this.applyTier(moved);
+    const cat = this.cat, look = LOOKS[this.mood];
+
+    // walk the path, one leg at a time
+    if (!this.placed) { const at = spotAt(this.spot); this.pos.set(at.x, 0, at.z); this.placed = true; }
+    let dx = 0, dz = 0, left = WALK_SPEED * dt;
+    while (this.path.length && left > 0) {
+      dx = this.path[0].x - this.pos.x; dz = this.path[0].z - this.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d <= left) { this.pos.x = this.path[0].x; this.pos.z = this.path[0].z; this.path.shift(); left -= d; }
+      else { this.pos.x += (dx / d) * left; this.pos.z += (dz / d) * left; left = 0; }
+    }
+    const walking = this.path.length > 0;
+    const inBed = !walking && this.spot === 'bed';
+    this.lift += ((inBed ? this.bedLift : 0) - this.lift) * (1 - Math.exp(-dt * 8));
+    cat.group.position.set(this.pos.x, this.lift, this.pos.z);
+
+    let yaw = look.yaw ?? REST_YAW;
+    if (walking) yaw = Math.atan2(dx, dz);
+    else if (this.mood === 'eat') yaw = Math.atan2(SLOTS.bowl.x - this.pos.x, SLOTS.bowl.z - this.pos.z);
+    else if (this.mood === 'play' && this.playYaw !== null) yaw = this.playYaw;
+    cat.setWalking(walking);
+    cat.setPose(walking ? 'stand' : look.pose, walking ? 0.25 : 0.55);
+    cat.face(yaw);
+    cat.eyes.closed = walking ? 0 : look.closed ?? 0;
+    cat.eyes.half = walking ? 0 : look.half ?? 0;
+    cat.eyes.pupil = this.dark ? 1.35 : look.pupil ?? 1;
+    cat.eyes.happy = walking ? 0 : look.happy ?? 0;
+    cat.eyes.angry = look.angry ?? 0;
+    cat.tailEnergy = twitchy ? 0.9 : look.tail;
+    cat.shiver = look.shiver ?? 0;
+    const [lx, ly] = this.lookN;
+    cat.look(walking ? 0 : lx, walking ? 0 : ly + (look.lookY ?? 0));
+    cat.update(dt);
+    this.bowl?.update(dt);
+    this.catBlob.position.set(this.pos.x, 0.02, this.pos.z);
+
+    // the (invisible) cat box of the page follows the 3D cat, so touches land on it
+    const g = this.catStage(), st = this.host.style;
+    st.setProperty('--x', g.x.toFixed(1)); st.setProperty('--y', g.y.toFixed(1)); st.setProperty('--s', (g.unit / BOX_UNIT).toFixed(3));
+
+    this.resize(stageScale);
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Screen position of the cat's head (for hearts, bubbles, Zzz). */
+  headClient(): { x: number; y: number; r: number } {
+    const r = this.canvas.getBoundingClientRect();
+    if (!this.ready) return { x: r.left + r.width / 2, y: r.top + r.height / 3, r: 40 };
+    const head = this.cat.bones.head;
+    head.updateWorldMatrix(true, false);
+    const h = this.v.set(0, this.cat.height * 0.2, 0.12).applyMatrix4(head.matrixWorld).project(this.camera).clone();
+    const unit = this.unitAt({ x: this.pos.x, z: this.pos.z });
+    return { x: r.left + (h.x * 0.5 + 0.5) * r.width, y: r.top + (1 - (h.y * 0.5 + 0.5)) * r.height, r: unit * 0.45 * (r.width / SW) };
+  }
+}
