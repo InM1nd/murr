@@ -11,7 +11,8 @@
     "art": "node scripts/import-art.mjs",
     "bake": "node scripts/bake-model.mjs",
     "test": "vitest run",
-    "models": "node scripts/models.mjs"
+    "models": "node scripts/models.mjs",
+    "cat": "node scripts/models.mjs --cat"
   },
   "devDependencies": {
     "@types/node": "^26.6.10",

@@ -1,8 +1,9 @@
 // Builds the prop models with Blender:  npm run models [-- name ...]
+// and repairs the cat's mesh:           npm run cat [-- views]
 //
 // Blender is looked for in BLENDER (an environment variable with the full path to the
 // program), then on PATH, then in the usual install folders (Steam, Program Files).
-// The models themselves are described in models/ — see models/build.py.
+// The models themselves are described in models/ — see models/build.py and models/cat/build.py.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -34,11 +35,15 @@ if (!blender) {
   console.error('Blender was not found. Install it, or set BLENDER to the full path of the program.');
   process.exit(1);
 }
-const names = process.argv.slice(2);
-const run = spawnSync(blender, ['-b', '--factory-startup', '-P', 'models/build.py', '--', ...names], { encoding: 'utf8' });
+const cat = process.argv[2] === '--cat';
+const names = process.argv.slice(cat ? 3 : 2);
+const run = spawnSync(blender, ['-b', '--factory-startup', '-P', cat ? 'models/cat/build.py' : 'models/build.py', '--', ...names], { encoding: 'utf8' });
 const lines = `${run.stdout}\n${run.stderr}`.split(/\r?\n/);
-for (const l of lines) if (/^MODEL |Traceback|Error|^\s+File "/.test(l)) console.log(l);
-if (run.status !== 0) { console.error('Building the models failed.'); process.exit(1); }
+// Blender exits with 0 even when the script threw, so a traceback is the sign of failure
+const failed = run.status !== 0 || lines.some((l) => l.startsWith('Traceback'));
+for (const l of lines) if (/^MODEL |^CAT |Traceback|Error|^\s+File "/.test(l)) console.log(l);
+if (failed) { console.error('Building the models failed.'); process.exit(1); }
+if (cat) process.exit(0);
 
 const out = 'public/models/props';
 for (const f of fs.readdirSync(out).filter((f) => f.endsWith('.glb') && (!names.length || names.includes(f.slice(0, -4))))) console.log(`${f}: ${describe(path.join(out, f))}`);
