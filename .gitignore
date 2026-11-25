@@ -10,3 +10,7 @@ art-inbox/*
 *.local
 .DS_Store
 Thumbs.db
+
+# Python bytecode written by Blender when it runs models/
+__pycache__/
+*.pyc
