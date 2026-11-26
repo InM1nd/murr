@@ -95,20 +95,26 @@ LIE = pose(
     tail=(0.02, [(-26, 18), (-12, 44), (-2, 72), (0, 98), (0, 120)]),
 )
 
-EAT = pose(   # crouched over a bowl on the floor: front legs folded forward, chest low, nose down
-    y=-0.22,
-    root=(0.3, 0, 0), chest=(0.3, 0, 0), neck=(0.6, 0, 0),
-    flU=(-1.1, 0, 0.18), frU=(-1.1, 0, -0.18), flL=(0.35, 0, 0), frL=(0.35, 0, 0),
-    hlU=(-0.3, 0, 0), hrU=(-0.3, 0, 0),
-    tail=(0.3, [(34, 0), (42, 0), (45, 0), (38, 0), (24, 0)]),
+# How a leg's angle works out: a leg hangs straight down from its body half, so when the pose
+# pitches that half (root x + chest x, or root x + hips x) the leg swings with it, back for a
+# nose-down pitch. To point a leg at an angle from straight down (negative = forward), give it
+# that angle minus the pitch.
+
+EAT = pose(   # crouched over a bowl on the floor: elbows bent, chest low, head down but still clear of the paws
+    y=-0.3,
+    root=(0.25, 0, 0), chest=(0.2, 0, 0), neck=(0.3, 0, 0), head=(0.1, 0, 0),
+    flU=(-0.95, 0, 0.12), frU=(-0.95, 0, -0.12), flL=(0.6, 0, 0), frL=(0.6, 0, 0), flP=(-0.2, 0, 0), frP=(-0.2, 0, 0),
+    hlU=(-0.75, 0, 0), hrU=(-0.75, 0, 0), hlL=(1.0, 0, 0), hrL=(1.0, 0, 0), hlP=(-0.3, 0, 0), hrP=(-0.3, 0, 0),
+    tail=(0.25, [(25, 0), (30, 0), (32, 0), (28, 0), (18, 0)]),
 )
 
-BOW = pose(   # play bow: chest down, rump up, ready to pounce
-    y=-0.16,
-    root=(0.36, 0, 0), chest=(0.3, 0, 0), neck=(-0.78, 0, 0),
-    flU=(-1.25, 0, 0.12), frU=(-1.25, 0, -0.12), flL=(0.3, 0, 0), frL=(0.3, 0, 0),
-    hlU=(-0.36, 0, 0), hrU=(-0.36, 0, 0),
-    tail=(0.36, [(62, 0), (76, 0), (84, 0), (74, 0), (54, 0)]),
+BOW = pose(   # play bow: chest down on the forearms, rump up, head up looking at you, tail high
+    y=-0.2,
+    root=(0.5, 0, 0), chest=(0.2, 0, 0), neck=(-1.05, 0, 0), head=(-0.1, 0, 0),
+    flU=(-1.65, 0, 0.1), frU=(-1.65, 0, -0.1), flL=(-0.45, 0, 0), frL=(-0.45, 0, 0), flP=(-0.2, 0, 0), frP=(-0.2, 0, 0),
+    hlU=(-0.6, 0, 0), hrU=(-0.6, 0, 0), hlL=(0.25, 0, 0), hrL=(0.25, 0, 0),
+    earL=(-0.15, 0, 0), earR=(-0.15, 0, 0),
+    tail=(0.5, [(65, 0), (80, 0), (85, 0), (78, 0), (60, 0)]),
 )
 
 ANGRY = pose(
@@ -123,7 +129,7 @@ ANGRY = pose(
 
 SLEEP = pose(   # curled up: both ends of the body swung to its left, nose down on its paws, the tail wrapped round the front
     y=-0.43,
-    root=(0.02, 0, 0), hips=(0, -0.45, 0), chest=(0.04, 0.4, 0), neck=(0.5, 0.45, 0.15), head=(0.15, 0.1, 0.05),
+    root=(0.02, 0, 0), hips=(0, -0.45, 0), chest=(0.04, 0.4, 0), neck=(0.6, 0.25, -0.05), head=(0.2, 0.1, -0.1),
     flU=(-1.4, 0, 0.1), frU=(-1.4, 0, -0.1), flL=(0.35, 0, 0), frL=(0.45, 0, 0), flP=(0.3, 0, 0), frP=(0.3, 0, 0),
     hlU=(-1.45, 0, -0.2), hrU=(-1.45, 0, 0.2), hlL=(0.4, 0, 0), hrL=(0.4, 0, 0),
     earL=(0.15, 0, 0.15), earR=(0.15, 0, -0.15),
@@ -139,9 +145,23 @@ STRETCH = pose(   # the long stretch after a nap: front legs reaching far forwar
     tail=(0.45, [(70, 0), (80, 0), (85, 0), (80, 0), (65, 0)]),
 )
 
-BEG = add(SIT, neck=(-0.3, 0, 0), head=(-0.15, 0, 0), flU=(-0.45, 0, 0.05), flL=(0.9, 0, 0), flP=(0.3, 0, 0))   # sits up, looks at you, one paw lifted
+BEG = pose(   # sits up straight, looks up at you, the left paw raised and dangling
+    y=-0.22, z=-0.05,
+    root=(-0.72, 0, 0), chest=(-0.06, 0, 0), neck=(0.15, 0, 0), head=(-0.2, 0, 0.08),
+    flU=(-0.78, 0, 0.0), flL=(1.0, 0, 0), flP=(0.6, 0, 0), frU=(0.82, 0, 0), frL=(-0.06, 0, 0),
+    hlU=(-0.95, 0, -0.14), hrU=(-0.95, 0, 0.14), hlL=(1.5, 0, 0), hrL=(1.5, 0, 0),
+    earL=(-0.1, 0, 0), earR=(-0.1, 0, 0),
+    tail=(-0.72, [(-4, 25), (-2, 60), (0, 92), (0, 118), (2, 138)]),
+)
 
-GROOM = add(SIT, neck=(0.45, 0.3, 0.25), head=(0.2, 0.1, 0.1), frU=(-1.3, 0.1, -0.15), frL=(1.9, 0, 0), frP=(0.5, 0, 0))   # licks its raised right paw
+GROOM = pose(   # sitting, the left paw brought up in front of the mouth, the head bent to it
+    y=-0.25, z=-0.05,
+    root=(-0.62, 0, 0), chest=(-0.06, 0, 0), neck=(1.0, 0, 0.1), head=(0.3, 0, 0.15),
+    flU=(-2.2, 0, -0.35), flL=(2.1, 0, 0), flP=(0.7, 0, 0), frU=(0.72, 0, 0), frL=(-0.06, 0, 0),
+    hlU=(-0.95, 0, -0.14), hrU=(-0.95, 0, 0.14), hlL=(1.5, 0, 0), hrL=(1.5, 0, 0),
+    earL=(0.15, 0, 0.1), earR=(0.15, 0, -0.1),
+    tail=(-0.62, [(-4, 25), (-2, 60), (0, 92), (0, 118), (2, 138)]),
+)
 
 SCRATCH = pose(   # up on its hind legs, front paws on a post in front of it
     y=0.12, z=-0.08,
@@ -190,7 +210,7 @@ def run(ph):
 
 def groom(ph):
     """Licking the paw: the head bobs onto it in short strokes."""
-    return add(GROOM, neck=(max(0.0, math.sin(ph * 3)) * 0.14, 0, 0), frL=(math.sin(ph * 3) * 0.08, 0, 0))
+    return add(GROOM, neck=(max(0.0, math.sin(ph * 3)) * 0.12, 0, 0), flL=(math.sin(ph * 3) * 0.08, 0, 0))
 
 
 def beg(ph):
