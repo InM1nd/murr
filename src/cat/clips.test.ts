@@ -52,6 +52,16 @@ describe('clip player', () => {
     expect(angle(neck.quaternion)).toBeCloseTo(70, 3);
   });
 
+  it('blending in with a lead: a late bone is still mostly in the old pose when an early one has arrived', () => {
+    const { root, neck, player } = setup();
+    // half way through blending "down" in: root (no delay) is well on its way, neck (late) has barely started
+    player.apply({ up: 0.5, down: 0.5 }, 0.016, { clip: 'down', delay: (b) => (b === 'neck' ? 0.4 : 0) });
+    expect(angle(neck.quaternion)).toBeLessThan(15);
+    expect(root.position.y).toBeCloseTo(0.8, 6);     // root: no delay, an even blend of 1 and 0.6
+    player.apply({ up: 0, down: 1 }, 0.016, { clip: 'down', delay: () => 0.4 });
+    expect(angle(neck.quaternion)).toBeCloseTo(60, 3); // fully blended in, everything has arrived
+  });
+
   it('a restarted clip begins again from its start', () => {
     const { neck, player } = setup();
     player.apply({ nod: 1 }, 0.5);

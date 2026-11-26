@@ -12,6 +12,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createClipPlayer, type ClipPlayer } from './cat/clips';
+import { createLegs, type Legs } from './cat/motion/legs';
+import { delayFor } from './cat/motion/overlap';
+import { createSecondary } from './cat/motion/secondary';
 import { jawMask, weld } from './cat/mesh';
 import { BONES, FALLBACK, POSES, type Pose, type PoseName, type Rot } from './cat/poses';
 import { fallbackRig } from './cat/rig-fallback';
@@ -56,6 +59,15 @@ export class Cat3D {
   info = { zf: 0, zh: 0, px: 0, zButt: 0, zMin: 0, zMax: 0 };
   /** null: the fallback skeleton, posed by tables. */
   private clips: ClipPlayer | null = null;
+  /** Paws on footholds while it stands or walks (built skeleton only), and how much that shows. */
+  private legs: Legs | null = null;
+  private legsW = 0;
+  private secondary = createSecondary();
+  /** How fast it moves over the floor, worked out from where it was last frame. */
+  private speed = 0;
+  private lastPos = new THREE.Vector3();
+  private hadPos = false;
+  private v1 = new THREE.Vector3();
   private tails: THREE.Bone[] = [];
   private shells: THREE.SkinnedMesh[] = [];
   private whiskers: THREE.Group[] = [];
@@ -223,7 +235,10 @@ export class Cat3D {
     this.group.add(mesh);
     mesh.updateMatrixWorld(true);
     for (const [name, b] of Object.entries(this.bones)) this.rest[name] = b.getWorldPosition(new THREE.Vector3());
-    if (rigged) this.clips = createClipPlayer(rigged.clips, skeleton.bones);
+    if (rigged) {
+      this.clips = createClipPlayer(rigged.clips, skeleton.bones);
+      this.legs = createLegs(this.group, this.bones, this.rest);
+    }
 
     // ---- whiskers: real ones, thin and tapered, rooted on the muzzle and riding the head bone
     {
@@ -353,7 +368,8 @@ export class Cat3D {
     this.lookY = ease(this.lookY, this.lookTY, 7);
     let dy = this.yawTarget - this.yaw;
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    this.yaw += dy * (1 - Math.exp(-dt * 7));
+    // on the spot it turns slower, so its paws can step round (cat/motion/gait.ts); walking, it steers briskly
+    this.yaw += dy * (1 - Math.exp(-dt * (this.walk > 0.5 ? 7 : 3.2)));
     for (const k of ['closed', 'happy', 'angry', 'half', 'pupil'] as const) this.eyesNow[k] = ease(this.eyesNow[k], this.eyes[k], k === 'pupil' ? 5 : 10);
 
     // the procedural layers, as turns added to the bones (radians about x, y, z) and offsets of the body
@@ -425,15 +441,27 @@ export class Cat3D {
     }
     if (this.shiver > 0) jx += Math.sin(t * 70) * 0.004 * this.shiver;
 
+    // follow-through: the head turns ahead, the body leans, tail and ears lag and settle, the weight shifts
+    this.group.getWorldPosition(this.v1);
+    const moved = this.hadPos ? Math.hypot(this.v1.x - this.lastPos.x, this.v1.z - this.lastPos.z) / dt : 0;
+    this.speed += (moved - this.speed) * (1 - Math.exp(-dt * 10));
+    this.lastPos.copy(this.v1); this.hadPos = true;
+    this.secondary(L, { dt, yaw: this.yaw, yawTarget: this.yawTarget, speed: this.speed, tails: this.tails.map((b) => b.name), still: lying });
+
     if (this.clips) this.poseFromClips(dt, hop, L, jx, y);
     else this.poseFromTables(L, jx, y);
     this.group.rotation.y = this.yaw;
     this.group.scale.set(sx, sy, sx);
+    // standing or walking (not running or mid-hop), its paws keep to footholds on the floor
+    const onFeet = this.poseName === 'stand' && this.run < 0.5 && this.jump < 0 ? 1 : 0;
+    this.legsW += (onFeet - this.legsW) * (1 - Math.exp(-dt * 8));
+    this.legs?.update(dt, this.legsW);
   }
 
   /** The built skeleton: clips by weight, then the layers' turns on top of them. */
   private poseFromClips(dt: number, hop: number, L: Record<string, Rot>, jx: number, y: number) {
-    this.clips!.apply(this.weights(dt, hop), dt);
+    // the pose being blended in arrives part by part: body first, then chest, head, ears and tail
+    this.clips!.apply(this.weights(dt, hop), dt, { clip: this.poseName, delay: delayFor });
     const q = new THREE.Quaternion(), eu = new THREE.Euler();
     for (const [name, r] of Object.entries(L)) {
       const b = this.bones[name];

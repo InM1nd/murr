@@ -60,7 +60,11 @@ async function boot() {
       Object.assign(window, { game, cat, room, sfx, ctx, platform });
     void import('./cat3d').then((m) => Object.assign(window, { POSES: m.POSES }));
   }
-  if (ctx.catMode === '3d') void cat.enable3D();
+  if (ctx.catMode === '3d') {
+    void cat.enable3D().then((ok) => {
+      if (ok && params.has('debug')) void import('./dev/recorder').then((m) => m.attachRecorder(cat.view3d!));
+    });
+  }
   loadArt(ctx);
   window.addEventListener('pointerdown', () => sfx.unlock(), { passive: true });
 

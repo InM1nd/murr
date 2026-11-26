@@ -117,6 +117,8 @@ export class Cat3DView {
   private catBlob!: THREE.Mesh;
   /** Room lights are off: pupils go wide. */
   dark = false;
+  /** ?debug: called right after each frame is drawn, while the picture is still in the canvas (src/dev/recorder.ts). */
+  afterRender: (() => void) | null = null;
   private debug = new URLSearchParams(location.search).has('debug');
   private v = new THREE.Vector3();
   private lookN: [number, number] = [0, 0];
@@ -449,6 +451,7 @@ export class Cat3DView {
 
     this.resize(stageScale);
     this.renderer.render(this.scene, this.camera);
+    this.afterRender?.();
   }
 
   /** Screen position of the cat's head (for hearts, bubbles, Zzz). */

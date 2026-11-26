@@ -45,22 +45,37 @@ export function createClipPlayer(clips: THREE.AnimationClip[], bones: THREE.Bone
       c.held = true;
       c.time = Math.max(0, Math.min(1, t)) * c.duration;
     },
-    /** Pose the skeleton: each clip at its weight (missing names count as 0); running clips move on by dt. */
-    apply(weights: Readonly<Record<string, number>>, dt: number) {
+    /**
+     * Pose the skeleton: each clip at its weight (missing names count as 0); running clips move
+     * on by dt. With `lead`, the clip being blended in does not arrive everywhere at once: each
+     * bone starts later by its own share of the blend (overlap — the body leads, the head, ears
+     * and tail follow) and eases in and out.
+     */
+    apply(weights: Readonly<Record<string, number>>, dt: number, lead?: { clip: string; delay: (bone: string) => number }) {
       for (const a of acc.values()) { a.wq = 0; a.wp = 0; a.p.set(0, 0, 0); }
+      let total = 0;
+      for (const w of Object.values(weights)) total += Math.max(0, w);
+      const r = lead && total > 0 ? (weights[lead.clip] ?? 0) / total : 1;
+      const shaped = lead && r > 0 && r < 1;
       for (const [name, c] of all) {
         if (!c.held && c.duration > 0) c.time = (c.time + dt) % c.duration;
         const w = weights[name] ?? 0;
         if (w <= 0) continue;
         for (const ch of c.channels) {
+          let wb = w;
+          if (shaped) {
+            const d = lead!.delay(ch.bone.name), x = Math.max(0, Math.min(1, (r - d) / (1 - d))), rb = x * x * (3 - 2 * x);
+            wb = name === lead!.clip ? (w * rb) / r : (w * (1 - rb)) / (1 - r);
+            if (wb <= 0) continue;
+          }
           const v = ch.at.evaluate(c.time), a = acc.get(ch.bone)!;
           if (ch.kind === 'quaternion') {
             q.fromArray(v as unknown as number[]);
-            if (a.wq === 0) a.q.copy(q); else a.q.slerp(q, w / (a.wq + w));
-            a.wq += w;
+            if (a.wq === 0) a.q.copy(q); else a.q.slerp(q, wb / (a.wq + wb));
+            a.wq += wb;
           } else {
-            a.p.addScaledVector(p.fromArray(v as unknown as number[]), w);
-            a.wp += w;
+            a.p.addScaledVector(p.fromArray(v as unknown as number[]), wb);
+            a.wp += wb;
           }
         }
       }
