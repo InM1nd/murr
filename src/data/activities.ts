@@ -6,7 +6,7 @@ import type { StatKey } from '../save/schema';
 
 export type ActivityId =
   | 'sit' | 'wander' | 'stretch' | 'sunnap' | 'eat' | 'sleep' | 'greet'
-  | 'groom' | 'window' | 'scratch' | 'solo-play' | 'beg' | 'litter' | 'zoomies';
+  | 'groom' | 'window' | 'scratch' | 'solo-play' | 'beg' | 'litter' | 'zoomies' | 'come';
 export type DayPart = 'day' | 'eve' | 'night';
 
 export interface ActivityDef {
@@ -40,7 +40,7 @@ export const ACTIVITIES: Record<ActivityId, ActivityDef> = {
   /** Dozes in the patch of sunlight under the window, only by day and with the sun out. */
   sunnap: { base: 0.9, need: { stat: 'rest', full: 90, empty: 40 }, tod: { day: 1, eve: 0, night: 0 }, ms: [30_000, 90_000], cooldownMs: 120_000, gives: { rest: 3 } },
   /** Goes to the bowl and eats what is left in it, only when there is food and it is not full. */
-  eat: { base: 2, need: { stat: 'satiety', full: 60, empty: 15 }, tod: ALWAYS, ms: [5000, 8000], cooldownMs: 0 },
+  eat: { base: 2, need: { stat: 'satiety', full: 60, empty: 15 }, tod: ALWAYS, ms: [5000, 8000], cooldownMs: 0 },   // full = FEED.hungryFor
   /** Goes to its bed and falls asleep; then the game's sleep takes over until it wakes. */
   sleep: { base: 0.6, need: { stat: 'rest', full: 60, empty: 15 }, tod: { day: 0.6, eve: 1, night: 3 }, ms: [0, 0], cooldownMs: 0 },
   /** Walks up to the front to meet the player who came back after a long time. */
@@ -67,6 +67,8 @@ export const ACTIVITIES: Record<ActivityId, ActivityDef> = {
    */
   litter: { base: 3, tod: ALWAYS, ms: [5000, 5000], cooldownMs: 20 * 60_000, gives: { clean: -5 } },
   /** A mad dash round the room, in the evening and when it has energy to spare. */
+  /** Comes to where the player tapped the floor ("кис-кис") and sits there; never chosen by the brain itself. */
+  come: { base: 0, tod: ALWAYS, ms: [4000, 6000], cooldownMs: 0, gives: { mood: 1 } },
   zoomies: { base: 0.6, need: { stat: 'fun', full: 40, empty: 90 }, tod: { day: 0.3, eve: 1.2, night: 0.1 }, ms: [4000, 6000], cooldownMs: 5 * 60_000, gives: { fun: 2, rest: -3 } },
 };
 

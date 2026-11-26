@@ -32,6 +32,8 @@ export class Game {
   playing = false;
   /** In the player's arms (the close-up). */
   held = false;
+  /** Who eats what is put in the bowl: the game at once (the drawn cat), or the 3D cat by itself (see feed). */
+  selfFeeding = true;
   playUntil = 0;
   overstim = 0; // petting over-stimulation, decays quickly
   lastPounce = 0;
@@ -186,7 +188,13 @@ export class Game {
   }
 
   // ---------- actions ----------
+  /**
+   * Feeding. With the 3D cat (`selfFeeding` off) it only fills the bowl: the cat comes to eat
+   * by itself when it is hungry (src/cat/activity.ts), or later. The drawn cat cannot walk to the
+   * bowl, so it eats at once, as it always did.
+   */
   feed() {
+    if (!this.selfFeeding) return this.fillBowl();
     const st = this.s.care.stats;
     if (this.s.care.asleep) return this.toast(t.toast.asleepFood(this.s.cat.name));
     if (st.satiety > FEED.fullAbove) { this.toast(t.toast.full(this.s.cat.name)); return; }
@@ -197,6 +205,21 @@ export class Game {
     this.s.care.trust = clamp(this.s.care.trust + FEED.trust);
     this.act('eat', FEED.eatMs);
     this.emit('feed');
+  }
+  private fillBowl() {
+    const care = this.s.care, name = this.s.cat.name;
+    if (care.bowl >= FEED.fullBowl) { this.toast(t.toast.bowlFull); return; }
+    care.bowl = 1;
+    care.stats.mood = clamp(care.stats.mood + FEED.mood);
+    care.trust = clamp(care.trust + FEED.trust);
+    if (!care.asleep && care.stats.satiety >= FEED.hungryFor) this.toast(t.toast.eatLater(name));
+    this.emit('feed');
+  }
+
+  /** Called by a tap on the floor: does it come? Never when asleep or cross; otherwise the more it trusts you, the likelier. */
+  answersCall(): boolean {
+    if (this.s.care.asleep || this.activity?.kind === 'angry' || this.mood === 'angry') return false;
+    return this.rnd() < this.s.care.trust * TOUCH.callChancePerTrust;
   }
 
   clean() {

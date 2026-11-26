@@ -74,11 +74,16 @@ export const MOODS = {
 };
 
 export const FEED = {
-  /** Satiety above this: refuses. */
+  /** Satiety above this: refuses (the drawn cat, which eats as soon as it is fed). */
   fullAbove: 92,
+  /** Satiety a full bowl gives when eaten; mood and trust for filling it. */
   satiety: 40, mood: 4, trust: 0.5,
-  /** How long eating lasts; the bowl empties over this time. */
+  /** How long eating a full bowl takes; the bowl empties over this time. */
   eatMs: 3500,
+  /** A bowl this full is full: filling it again is refused. */
+  fullBowl: 0.95,
+  /** Below this satiety the cat goes to eat what is in the bowl — also while the player is away. */
+  hungryFor: 60,
 };
 
 export const CLEAN = {
@@ -127,6 +132,10 @@ export const TOUCH = {
   attendMs: 4000,
   /** It lets you pick it up only from this much trust. */
   holdMinTrust: 20,
+  /** Tapping the bed sends it to sleep only when its rest is below this. */
+  bedBelow: 50,
+  /** Called by a tap on the floor, it comes with a chance of trust × this (and never when cross). */
+  callChancePerTrust: 0.01,
 };
 
 /** Care buttons light up as a hint below these values. */

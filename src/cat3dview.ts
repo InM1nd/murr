@@ -13,7 +13,7 @@ import { findPath, pathLength, type Obstacle, type Pt } from './scene/nav';
 import { QualityGovernor, TIERS, type QualitySetting, type Tier } from './scene/quality';
 import { propModel } from './scene/props';
 import { buildRoom, type Room3D, type Tod } from './scene/room3d';
-import { obstaclesOf, SLOTS, spotAt, WALKABLE, type SlotId, type Spot } from './scene/slots';
+import { obstaclesOf, ROOM, SLOTS, spotAt, WALKABLE, type SlotId, type Spot } from './scene/slots';
 import type { Mood } from './game';
 
 export type { Spot };
@@ -28,6 +28,11 @@ const BOX_UNIT = 136;
 const WALK_SPEED = 2.0;
 /** With the built skeleton's run clip the cat runs on a long way, and slows to a walk near the end. */
 const RUN_SPEED = 3.4, RUN_FROM = 2.6, RUN_UNTIL = 0.8;
+/** The care things a tap can use, how tall each is (cat units), and the smallest touch area (stage px). */
+export type TapThing = 'bowl' | 'litter' | 'bed' | 'lamp';
+const TAP_THINGS: TapThing[] = ['bowl', 'litter', 'bed', 'lamp'];
+const TAP_HEIGHT: Record<TapThing, number> = { bowl: 0.45, litter: 0.6, bed: 0.5, lamp: 3.65 };
+const TAP_MIN = 56;
 /** The "in arms" close-up: how far the camera stands from the cat, and how high it looks (cat units). */
 const CLOSE_DIST = 4.2, CLOSE_LOOK_Y = 1.05;
 
@@ -75,6 +80,8 @@ export class Cat3DView {
   /** What stands in the slots right now, and the object of the save it was built from. */
   private furniture = new THREE.Group();
   private furnished: unknown = null;
+  /** What stands in each slot now (for taps on things). */
+  private slots: Readonly<Record<string, string | null | undefined>> = {};
   private obstacles: Obstacle[] = [];
   private bedLift = 0;
   private mood: Mood = 'calm';
@@ -153,13 +160,46 @@ export class Cat3DView {
     this.camera.updateMatrixWorld();
   }
 
-  /** The point of the floor under a stage point (where a finger is), kept on the walkable floor. */
-  floorAt(x: number, y: number): Pt {
+  /** Where the ray through a stage point meets the floor plane (it may be off the floor). */
+  private floorHit(x: number, y: number): THREE.Vector3 | null {
     const ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2((x / SW) * 2 - 1, 1 - (y / SH) * 2), this.camera);
-    const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
-    const p = hit ?? new THREE.Vector3(0, 0, 0);
+    return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+  }
+  /** The point of the floor under a stage point (where a finger is), kept on the walkable floor. */
+  floorAt(x: number, y: number): Pt {
+    const p = this.floorHit(x, y) ?? new THREE.Vector3(0, 0, 0);
     return { x: Math.max(WALKABLE.x0, Math.min(WALKABLE.x1, p.x)), z: Math.max(WALKABLE.z0, Math.min(WALKABLE.z1, p.z)) };
+  }
+  /** The floor point a tap lands on, or null if the tap is on a wall or out of the room. */
+  tappedFloor(x: number, y: number): Pt | null {
+    const p = this.floorHit(x, y);
+    if (!p || Math.abs(p.x) > ROOM.halfWidth || p.z < ROOM.back || p.z > WALKABLE.z1 + 0.6) return null;
+    return this.floorAt(x, y);
+  }
+  /** Where on the stage each care thing in the room is (the middle of its touch area), for highlighting them. */
+  thingSpots(): Array<{ id: TapThing; x: number; y: number }> {
+    return TAP_THINGS.filter((id) => this.slots[id]).map((id) => {
+      const s = SLOTS[id], foot = this.toStage(this.v.set(s.x, 0, s.z)), head = this.toStage(this.v.set(s.x, TAP_HEIGHT[id] / 2, s.z));
+      return { id, x: foot.x, y: Math.min(foot.y - 6, head.y) };
+    });
+  }
+  /**
+   * The care thing under a stage point, if any: its touch area is the thing's outline on screen,
+   * but never smaller than TAP_MIN stage px either way (spec 02), so the small bowl is easy to hit.
+   */
+  thingAt(x: number, y: number): TapThing | null {
+    let best: TapThing | null = null, bestD = Infinity;
+    for (const id of TAP_THINGS) {
+      if (!this.slots[id]) continue;
+      const s = SLOTS[id], foot = this.toStage(this.v.set(s.x, 0, s.z)), head = this.toStage(this.v.set(s.x, TAP_HEIGHT[id], s.z));
+      const unit = this.unitAt(s), half = Math.max(TAP_MIN / 2, s.r * unit);
+      const top = Math.min(head.y, foot.y - TAP_MIN / 2), bottom = Math.max(foot.y + s.r * unit * 0.4, top + TAP_MIN);
+      if (x < foot.x - half || x > foot.x + half || y < top || y > bottom) continue;
+      const d = Math.hypot(x - foot.x, y - (top + bottom) / 2);
+      if (d < bestD) { bestD = d; best = id; }
+    }
+    return best;
   }
 
   /** A point of the 3D scene in stage units. */
@@ -228,6 +268,7 @@ export class Cat3DView {
   furnish(slots: Readonly<Record<string, string | null | undefined>>) {
     if (!this.ready || slots === this.furnished) return;
     this.furnished = slots;
+    this.slots = slots;
     this.furniture.clear();
     for (const b of [...this.blobs.children]) if (b !== this.catBlob) this.blobs.remove(b);
     this.bowl = this.litter = this.lamp = null;

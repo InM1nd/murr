@@ -3,7 +3,7 @@
 // the random numbers come in as parameters, so the tests can replay an hour, a night or three
 // days exactly. The numbers are in src/data/care.ts.
 
-import { AWAY, DRIFT, GIFT, RATES, SLEEP } from './data/care';
+import { AWAY, DRIFT, FEED, GIFT, RATES, SLEEP } from './data/care';
 import type { Gift } from './data/gifts';
 import { STAT_KEYS, type SaveV2, type StatKey } from './save/schema';
 
@@ -49,7 +49,14 @@ export function simulateAway(care: Care, ms: number): Absence {
   const total = Math.max(0, Math.min(ms, AWAY.capHours * HOUR));
   const noticed = total > AWAY.noticeMs;
   const before = { ...care.stats };
-  for (let t = 0; t < total; t += AWAY.stepMs) tickNeeds(care, Math.min(AWAY.stepMs, total - t), noticed);
+  for (let t = 0; t < total; t += AWAY.stepMs) {
+    tickNeeds(care, Math.min(AWAY.stepMs, total - t), noticed);
+    // food left in the bowl is eaten once the cat gets hungry, as it would be with the player there
+    if (!care.asleep && care.bowl > 0 && care.stats.satiety < FEED.hungryFor) {
+      care.stats.satiety = clamp(care.stats.satiety + FEED.satiety * care.bowl);
+      care.bowl = 0;
+    }
+  }
   const missed = STAT_KEYS.filter((k) => before[k] - care.stats[k] > AWAY.missedDrop);
   return { hours: total / HOUR, noticed, missed };
 }

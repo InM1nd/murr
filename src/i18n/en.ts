@@ -76,6 +76,9 @@ export const en: Strings = {
     playedEnough: (name) => `${name} has played enough!`,
     holdCross: (name) => `${name} is cross — no cuddles right now.`,
     holdTrust: (name) => `${name} doesn't trust you enough to be picked up yet.`,
+    bowlFull: 'The bowl is full already.',
+    eatLater: (name) => `${name} isn't hungry yet and will eat later.`,
+    notTired: (name) => `${name} doesn't want to sleep yet.`,
   },
 
   touch: { pet: 'Pet', play: 'Play', hold: 'Hold', letGo: 'Let go' },
@@ -108,5 +111,6 @@ export const en: Strings = {
     yawn: '*yawns*',
     scratch: 'Scratch!',
     plusPlay: '+play',
+    ignores: '*ignores you*',
   },
 };

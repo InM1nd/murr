@@ -76,6 +76,9 @@ export const uk = {
     playedEnough: (name: string) => `${name} награвся!`,
     holdCross: (name: string) => `${name} сердиться — зараз не до обіймів.`,
     holdTrust: (name: string) => `${name} ще не настільки тобі довіряє, щоб іти на ручки.`,
+    bowlFull: 'Миска й так повна.',
+    eatLater: (name: string) => `${name} поки ситий — поїсть пізніше.`,
+    notTired: (name: string) => `${name} ще не хоче спати.`,
   },
 
   /** The bubbles over the cat after a tap, and leaving the "in arms" close-up. */
@@ -111,5 +114,6 @@ export const uk = {
     yawn: '*позіхає*',
     scratch: 'Дряп!',
     plusPlay: '+гра',
+    ignores: '*не зважає*',
   },
 };

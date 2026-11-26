@@ -1,18 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ACTIVITIES } from '../data/activities';
 import { ACTIVITY_IDS, available, baseScore, decide, freshMemory, needPull, novelty, type Situation } from './brain';
-
-/** A small seeded generator, so a thousand decisions replay the same way every run. */
-export function seeded(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+import { seeded } from './seeded';
 
 const FULL_ROOM = { bowl: 'bowl-basic', bed: 'bed-basic', litter: 'litter-basic', window: 'window-basic' };
 /** The starting room plus a scratching post and toys (they come from the shop). */
@@ -150,6 +139,11 @@ describe('brain', () => {
   });
 
   it('every activity is in the table and named in the list', () => {
-    expect(ACTIVITY_IDS.sort()).toEqual(['beg', 'eat', 'greet', 'groom', 'litter', 'sit', 'sleep', 'solo-play', 'scratch', 'stretch', 'sunnap', 'wander', 'window', 'zoomies'].sort());
+    expect(ACTIVITY_IDS.sort()).toEqual(['beg', 'come', 'eat', 'greet', 'groom', 'litter', 'sit', 'sleep', 'solo-play', 'scratch', 'stretch', 'sunnap', 'wander', 'window', 'zoomies'].sort());
+  });
+
+  it('it never comes by itself: only when called', () => {
+    const rnd = seeded(21);
+    for (let i = 0; i < 200; i++) expect(available('come', randomSituation(rnd))).toBe(false);
   });
 });

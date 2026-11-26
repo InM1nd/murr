@@ -11,6 +11,7 @@ import { loadArt } from './app/art';
 import type { Ctx } from './app/context';
 import { createFx } from './app/fx';
 import { initInput } from './app/input';
+import { createCatLife } from './app/life';
 import { startLoop } from './app/loop';
 import { weather } from './app/weather';
 import { CatView } from './cat';
@@ -65,15 +66,18 @@ async function boot() {
 
   const effects = createFx(ctx);
   actions = createActions(ctx, effects);
-  initInput(ctx, effects, actions);
+  const catLife = createCatLife(ctx);
+  const input = initInput(ctx, effects, actions, catLife);
   initAmbient(ctx, effects);
-  startLoop(ctx, effects);
+  startLoop(ctx, effects, catLife);
 
   if (game.isNew) {
     hud.showIntro(() => {
       sfx.unlock();
       setTimeout(() => { cat.boop(); effects.hearts(3); sfx.meow('happy'); effects.bubble(t.say.meow); }, 350);
       hud.toast(t.intro.lookingAround(game.s.cat.name), 'good');
+      // the bowl, box, lamp and bed can be tapped: show it once
+      setTimeout(() => input.highlightThings(), 1600);
     });
   } else if (game.absentReport) {
     setTimeout(() => hud.toast(game.absentReport!), 600);

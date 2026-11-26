@@ -30,8 +30,9 @@ export function createActions(ctx: Ctx, effects: Fx) {
           shared.bowlHold = performance.now() + 380;
           for (let i = 0; i < 10; i++) fx('<i></i>', bowlAt().x + rand(-20, 20), bowlAt().y - 8, 'kib', 700).style.animationDelay = `${i * 40}ms`;
           setTimeout(() => { room.bounceBowl(); cat.view3d?.bounceBowl(); }, 420);
-          sfx.pour(); sfx.crunch();
-          setTimeout(() => bubble(t.say.yum), 1300);
+          sfx.pour();
+          // the drawn cat eats at once; the 3D one comes to the bowl when it is hungry (game.ts, feed)
+          if (game.selfFeeding) { sfx.crunch(); setTimeout(() => bubble(t.say.yum), 1300); }
         }
         break;
       case 'clean':

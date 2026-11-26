@@ -59,6 +59,7 @@ export function available(id: ActivityId, s: Situation): boolean {
     case 'beg': return !!s.slots.bowl && s.bowl <= BRAIN.bowlEmpty && s.stats.satiety < ACTIVITIES.beg.need!.full;
     case 'litter': return !!s.slots.litter && s.sinceMeal >= BRAIN.litterAfterMeal[0] && s.sinceMeal <= BRAIN.litterAfterMeal[1];
     case 'zoomies': return s.lightsOn && s.stats.rest >= BRAIN.zoomiesMinRest;
+    case 'come': return false;            // only when called (activity.ts, come)
   }
 }
 

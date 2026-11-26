@@ -7,13 +7,16 @@ import { sfx } from '../sound';
 import type { Actions } from './actions';
 import { rand, type Ctx } from './context';
 import type { Fx } from './fx';
+import type { CatLife } from './life';
+import { createThings } from './things';
 import { createTouch } from './touch';
 
-export function initInput(ctx: Ctx, effects: Fx, actions: Actions) {
+export function initInput(ctx: Ctx, effects: Fx, actions: Actions, catLife: CatLife) {
   const { scene, game, room, cat, shared } = ctx;
   const { fx, hearts, sparkles, SPARK_V } = effects;
   const { handlePet } = actions;
   const touch = createTouch(ctx, effects, actions);
+  const things = createThings(ctx, effects, actions, catLife);
 
   let lastTrail = 0;
   let petting = false;
@@ -73,4 +76,6 @@ export function initInput(ctx: Ctx, effects: Fx, actions: Actions) {
       petDist = 0;
     }
   }, 140);
+
+  return { highlightThings: things.highlight };
 }

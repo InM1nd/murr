@@ -4,6 +4,7 @@
 // With ?debug it shows what the cat is doing and why, and gives `brain.force(id)` in the console.
 
 import type { ActivityId } from '../data/activities';
+import { TOUCH } from '../data/care';
 import type { Mood } from '../game';
 import { timeOfDay } from '../hud';
 import { createLife, type ActLook, type World } from '../cat/activity';
@@ -59,10 +60,17 @@ export function createCatLife(ctx: Ctx) {
     };
   }
 
+  // a filled bowl is news: a hungry cat should go to it now, not after whatever it is doing
+  game.on((ev) => { if (ev === 'feed') life.nudge(); });
+
   /** Called every frame while the 3D cat is on screen. */
-  return function frame(now: number, mood: Mood) {
+  function frame(now: number, mood: Mood) {
     const body = cat.view3d!;
-    if (!begun) { begun = true; life.begin(world(), game.awayHours, now, body, game); }
+    if (!begun) {
+      begun = true;
+      game.selfFeeding = false;          // from now on the cat walks to the bowl itself
+      life.begin(world(), game.awayHours, now, body, game);
+    }
     life.update(now, world(), game, body);
 
     if (game.busy) {
@@ -86,8 +94,25 @@ export function createCatLife(ctx: Ctx) {
         : `${s.id ?? '—'} · ${s.phase ?? ''}\n` + s.scores.slice(0, 3).map((c) => `${c.id} ${c.score.toFixed(2)}`).join('\n');
       label.style.transform = `translate(${Math.round(h.x)}px, ${Math.round(h.y - h.r * 2.4)}px) translate(-50%, -100%)`;
     }
+  }
+
+  return {
+    frame,
+    /** "Кис-кис" at a point of the floor: comes if the game says it obeys. True if it does. */
+    call(p: Pt): boolean {
+      if (!cat.is3D || !game.answersCall()) return false;
+      return life.come(p, performance.now(), cat.view3d!, game);
+    },
+    /** Sent to bed by a tap on it: goes and falls asleep, if it is tired enough. */
+    toBed(): 'goes' | 'not-tired' | 'no' {
+      if (!cat.is3D || game.s.care.asleep || game.busy) return 'no';
+      if (game.s.care.stats.rest >= TOUCH.bedBelow) return 'not-tired';
+      return life.force('sleep', performance.now(), cat.view3d!, game) ? 'goes' : 'no';
+    },
   };
 }
+
+export type CatLife = ReturnType<typeof createCatLife>;
 
 function debugLabel(): HTMLElement {
   const el = document.createElement('pre');

@@ -110,6 +110,13 @@
 .choice-hold { background: var(--fibre), linear-gradient(#ffe7b0, #f6c66a); }
 @keyframes choicesIn { 0% { opacity: 0; transform: translate(-50%, -30%) scale(.6); } 100% { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
 
+/* ---------- care by touching things: the first-launch rings, the "кис-кис" ripple ---------- */
+.tap-ring i, .tap-ripple i { display: block; border-radius: 50%; border: 3px solid #fff8e8; box-shadow: 0 0 12px rgba(255, 220, 150, .9); }
+.tap-ring i { width: 64px; height: 64px; animation: tapRing 1s ease-out 3 both; }
+.tap-ripple i { width: 44px; height: 22px; border-width: 2px; animation: tapRipple .7s ease-out both; }
+@keyframes tapRing { 0% { opacity: 0; transform: scale(.5); } 30% { opacity: 1; } 100% { opacity: 0; transform: scale(1.25); } }
+@keyframes tapRipple { 0% { opacity: .9; transform: scale(.3); } 100% { opacity: 0; transform: scale(1.6); } }
+
 /* ---------- in arms: the way out ---------- */
 .let-go {
   position: absolute; z-index: 5; left: 50%; transform: translateX(-50%);

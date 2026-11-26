@@ -7,7 +7,7 @@ import type { Care } from '../needs';
 import type { Pt } from '../scene/nav';
 import type { StatKey } from '../save/schema';
 import { createLife, type ActLook, type Body, type Host, type World } from './activity';
-import { seeded } from './brain.test';
+import { seeded } from './seeded';
 
 const STEP = 100;
 const SPEED = 2;          // cat units per second, as in the game
@@ -168,6 +168,27 @@ describe('the cat on its own', () => {
     live(life, h, b, 12_000, 0, { tod: 'eve', sunny: false });
     expect(b.hurried).toBeGreaterThanOrEqual(3);
     expect(b.walked).toBeGreaterThan(6);
+  });
+
+  it('called with a tap on the floor, it walks there and sits facing the player', () => {
+    const life = createLife(seeded(18)), h = fakeHost(), b = fakeBody();
+    live(life, h, b, 2000);
+    expect(life.come({ x: -1.5, z: -2 }, 2000, b, h)).toBe(true);
+    live(life, h, b, 3000, 2000);
+    expect(life.state().id).toBe('come');
+    expect(Math.hypot(b.at.x + 1.5, b.at.z + 2)).toBeLessThan(0.01);
+    expect(b.look).toMatchObject({ pose: 'sit', yaw: 0 });
+  });
+
+  it('a filled bowl makes a hungry cat drop what it is doing and go to eat', () => {
+    const life = createLife(seeded(19)), h = fakeHost({}, { satiety: 40, rest: 60 }), b = fakeBody();
+    life.force('sunnap', 0, b, h);
+    live(life, h, b, 4000);
+    expect(life.state().id).toBe('sunnap');
+    h.s.care.bowl = 1;                    // the player fills the bowl…
+    life.nudge();                         // …and the game tells the cat
+    const seen = live(life, h, b, 1500, 4000).map((s) => s.id);
+    expect(seen).toContain('eat');
   });
 
   it('with a post and toys in the room it scratches and plays, standing beside them', () => {

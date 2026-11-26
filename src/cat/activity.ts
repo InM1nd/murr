@@ -75,6 +75,7 @@ const LOOKS: Record<ActivityId, ActLook> = {
   beg: { pose: 'beg', yaw: 0, tail: 0.5 },                       // facing the player
   litter: { pose: 'sit', yaw: 0.4, tail: 0.1 },
   zoomies: { pose: 'stand', yaw: 'keep' },
+  come: { pose: 'sit', yaw: 0, tail: 0.7 },                     // sits where it was called, looking at you
 };
 
 /** Does this activity treat a lack of `stat`? (Zoomies need fun the other way round: they treat nothing.) */
@@ -100,6 +101,8 @@ export function createLife(rnd: () => number) {
   let lastWake = -Infinity, lastMeal = -Infinity, lastLitter = -Infinity, wasAsleep = false, greetDue = false;
   /** The far corners still ahead in a zoomies dash. */
   let legs: Pt[] = [];
+  /** Where the player called it to; and whether to choose again at once (something changed: the bowl was filled). */
+  let calledTo: Pt = spotAt('home'), decideNow = false;
 
   const between = ([a, b]: [number, number]) => a + rnd() * (b - a);
   const situation = (w: World, now: number): Situation => ({
@@ -130,6 +133,7 @@ export function createLife(rnd: () => number) {
       case 'solo-play': return besideSlot('toys');
       case 'beg': return spotAt('bowl');
       case 'litter': return spotAt('litter');
+      case 'come': return calledTo;
       case 'zoomies': {
         // a run of far corners, each well away from the last
         legs = [];
@@ -231,7 +235,8 @@ export function createLife(rnd: () => number) {
       }
       // a new choice now and then — but not before the activity's minimum time (only a critical need cuts in sooner)
       const settled = id !== null && now - mem.startedAt >= ACTIVITIES[id].ms[0];
-      if (id && (phase === 'go' || phase === 'loop') && ((now >= nextDecide && settled) || critical(w, now))) {
+      if (id && (phase === 'go' || phase === 'loop') && ((now >= nextDecide && settled) || decideNow || critical(w, now))) {
+        decideNow = false;
         nextDecide = now + between(BRAIN.decideMs);
         const c = decide(situation(w, now), mem, now, rnd);
         if (c) scores = c.scores;
@@ -269,6 +274,18 @@ export function createLife(rnd: () => number) {
         phase = 'exit'; phaseUntil = now + PHASE.exitMs;
         body.act(WALK);
       }
+    },
+
+    /** Something in the room changed (the bowl was filled): choose again now, whatever the cat is doing. */
+    nudge() { decideNow = true; },
+
+    /** Called by a tap on the floor: walk there and sit, looking at the player. (Whether it obeys is the game's call.) */
+    come(p: Pt, now: number, body: Body, host: Host) {
+      if (host.busy) return false;
+      calledTo = p;
+      end(now, host, false);
+      start('come', now, body, host);
+      return true;
     },
 
     /** Debug: take up this activity now, whatever the brain thinks. */

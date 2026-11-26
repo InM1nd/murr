@@ -63,6 +63,37 @@ describe('touching the cat', () => {
   });
 });
 
+describe('feeding by filling the bowl (the 3D cat eats by itself)', () => {
+  const make = (rnd = () => 0.5) => { const said: string[] = []; const game = new Game((text) => said.push(text), rnd); game.selfFeeding = false; return { game, said }; };
+
+  it('fills the bowl without feeding the cat on the spot', () => {
+    const { game } = make();
+    game.s.care.stats.satiety = 30;
+    game.feed();
+    expect(game.s.care.bowl).toBe(1);
+    expect(game.s.care.stats.satiety).toBe(30);
+    expect(game.busy).toBe(false);
+  });
+
+  it('a full bowl is not filled again; a cat that is not hungry will eat later', () => {
+    const { game, said } = make();
+    game.s.care.stats.satiety = 80;
+    game.feed();
+    expect(said).toHaveLength(1);         // "will eat later"
+    game.feed();
+    expect(said).toHaveLength(2);         // "the bowl is full already"
+  });
+
+  it('called, it comes with a chance that grows with trust, and never when cross or asleep', () => {
+    const low = make(() => 0.5).game, high = make(() => 0.5).game;
+    low.s.care.trust = 30; high.s.care.trust = 70;
+    expect(low.answersCall()).toBe(false);
+    expect(high.answersCall()).toBe(true);
+    high.s.care.stats.clean = 5;          // a dirty litter box makes it cross
+    expect(high.answersCall()).toBe(false);
+  });
+});
+
 describe('Game.save', () => {
   it('writes the save when nothing mirrors it (web app)', () => {
     const game = new Game(() => {});

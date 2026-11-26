@@ -83,6 +83,16 @@ describe('three days away', () => {
     expect(view(c)).toEqual({ satiety: 0, fun: 0, clean: 0, rest: 60, mood: 15, trust: 0, asleep: false, lightsOn: true });
   });
 
+  it('food left in the bowl is eaten while the player is away, once the cat is hungry', () => {
+    const c = care({ bowl: 1 }, { satiety: 70 });
+    simulateAway(c, 3 * HOUR);
+    expect(c.bowl).toBe(0);
+    // it ate when satiety fell below 60 (after about 1 h 40 min), so it is well above where it would be without
+    const without = care({}, { satiety: 70 });
+    simulateAway(without, 3 * HOUR);
+    expect(c.stats.satiety - without.stats.satiety).toBeCloseTo(40, 0);
+  });
+
   it('a short absence is not noticed', () => {
     const c = care();
     const away = simulateAway(c, 9 * MIN);

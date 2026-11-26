@@ -9,17 +9,16 @@ import { sfx } from '../sound';
 import { artUrl, catArt } from './art';
 import { rand, type Ctx } from './context';
 import type { Fx } from './fx';
-import { createCatLife } from './life';
+import type { CatLife } from './life';
 import { statusText } from './status';
 
-export function startLoop(ctx: Ctx, effects: Fx) {
+export function startLoop(ctx: Ctx, effects: Fx, catLife: CatLife) {
   const { game, room, cat, shared } = ctx;
   const { fx, puffs, updateEyeGlow } = effects;
 
   let last = performance.now();
   let hudAcc = 1000;
   let glance = { until: 0, next: 3000, x: 0, y: 0 };
-  const catLife = createCatLife(ctx);
 
   function frame(now: number) {
     const dt = now - last;
@@ -29,7 +28,7 @@ export function startLoop(ctx: Ctx, effects: Fx) {
     const mood = game.mood;
     cat.set(mood, game.pose, game.twitchy);
     // the 3D cat lives on its own across its floor; the drawn one is moved about the stage by mood
-    if (cat.is3D) catLife(now, mood);
+    if (cat.is3D) catLife.frame(now, mood);
     else {
       const spotName = mood === 'sleep' ? 'bed' : mood === 'eat' ? 'bowl' : game.playing ? 'play' : 'home';
       cat.place(SPOTS[spotName].x, SPOTS[spotName].y, SPOTS[spotName].s);
