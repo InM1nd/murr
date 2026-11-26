@@ -1,7 +1,7 @@
 // Game model: the care actions, moods and short activities on top of the needs simulation
 // (needs.ts), and persistence. No graphics. Balance numbers come from src/data/care.ts.
 
-import { AWAY, CLEAN, FEED, GIFT, LIGHT, MOODS, PET, PLAY, SCRATCH } from './data/care';
+import { AWAY, CLEAN, FEED, GIFT, LIGHT, MOODS, PET, PLAY, SCRATCH, TOUCH } from './data/care';
 import { GIFTS, type Gift } from './data/gifts';
 import { pickLang, setLang, t } from './i18n';
 import { HOUR, clamp, giftWhileAway, simulateAway, tickNeeds } from './needs';
@@ -16,7 +16,8 @@ export type { Gift, StatKey };
 export type Mood = 'calm' | 'hungry' | 'angry' | 'purr' | 'eat' | 'play' | 'sleep' | 'sleepy';
 export type Pose = 'sit' | 'curl' | 'crouch';
 
-type ActivityKind = 'eat' | 'purr' | 'angry';
+/** attend: tapped, it stops and looks at you. */
+type ActivityKind = 'eat' | 'purr' | 'angry' | 'attend';
 interface Activity { kind: ActivityKind; until: number }
 
 export type Toast = (text: string, kind?: 'info' | 'warn' | 'good') => void;
@@ -29,6 +30,8 @@ export class Game {
   speed: number;
   activity: Activity | null = null;
   playing = false;
+  /** In the player's arms (the close-up). */
+  held = false;
   playUntil = 0;
   overstim = 0; // petting over-stimulation, decays quickly
   lastPounce = 0;
@@ -130,7 +133,33 @@ export class Game {
   get petLimit() { return PET.limit + this.s.care.trust * PET.limitPerTrust; }
 
   /** The game itself drives the cat now; its own activities (src/cat/activity.ts) wait. */
-  get busy() { return this.s.care.asleep || this.activity !== null || this.playing; }
+  get busy() { return this.s.care.asleep || this.activity !== null || this.playing || this.held; }
+
+  // ---------- touching the cat ----------
+  /** Tapped: it stops what it was doing and looks at you for a moment. False if it will not (asleep, cross). */
+  attend(): boolean {
+    if (this.s.care.asleep || this.activity?.kind === 'angry' || this.activity?.kind === 'eat' || this.playing) return false;
+    this.act('attend', TOUCH.attendMs);
+    return true;
+  }
+  /** Pick it up. It refuses, and says why, if it is asleep, cross, or does not trust you enough yet. */
+  hold(): boolean {
+    const name = this.s.cat.name;
+    if (this.s.care.asleep) { this.toast(t.toast.asleep(name)); return false; }
+    if (this.activity?.kind === 'angry' || this.mood === 'angry') { this.toast(t.toast.holdCross(name), 'warn'); return false; }
+    if (this.s.care.trust < TOUCH.holdMinTrust) { this.toast(t.toast.holdTrust(name)); return false; }
+    if (this.playing) this.stopPlay();
+    this.activity = null;
+    this.held = true;
+    this.emit('hold');
+    return true;
+  }
+  /** Put it down again. */
+  release() {
+    if (!this.held) return;
+    this.held = false;
+    this.emit('release');
+  }
 
   // ---------- what the cat's own activities do (src/cat/activity.ts) ----------
   /** Lies down in its bed and sleeps, as if the lights had gone off. */
@@ -207,7 +236,7 @@ export class Game {
     if (this.overstim > this.petLimit) return this.scratch();
     st.mood = clamp(st.mood + amount * PET.mood);
     this.s.care.trust = clamp(this.s.care.trust + amount * PET.trust);
-    if (!this.activity || this.activity.kind === 'purr') this.act('purr', PET.purrMs);
+    if (!this.activity || this.activity.kind === 'purr' || this.activity.kind === 'attend') this.act('purr', PET.purrMs);
     return this.twitchy ? 'warn' : 'purr';
   }
   private scratch(): 'scratch' {

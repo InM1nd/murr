@@ -121,5 +121,13 @@ export const PLAY = {
   fun: 7, rest: -1.2, mood: 2, trust: 0.3,
 };
 
+/** Touching the cat (spec 02, "Что делает игрок"). */
+export const TOUCH = {
+  /** A tap: the cat stops and looks at you this long, with the Pet / Play / Hold bubbles over it. */
+  attendMs: 4000,
+  /** It lets you pick it up only from this much trust. */
+  holdMinTrust: 20,
+};
+
 /** Care buttons light up as a hint below these values. */
 export const HINTS = { feedBelow: 30, cleanBelow: 30, playBelow: 25, lightBelow: 22 };

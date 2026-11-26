@@ -28,6 +28,8 @@ const BOX_UNIT = 136;
 const WALK_SPEED = 2.0;
 /** With the built skeleton's run clip the cat runs on a long way, and slows to a walk near the end. */
 const RUN_SPEED = 3.4, RUN_FROM = 2.6, RUN_UNTIL = 0.8;
+/** The "in arms" close-up: how far the camera stands from the cat, and how high it looks (cat units). */
+const CLOSE_DIST = 4.2, CLOSE_LOOK_Y = 1.05;
 
 interface MoodLook { pose: PoseName; closed?: number; happy?: number; angry?: number; half?: number; pupil?: number; tail: number; yaw?: number; lookY?: number; shiver?: number }
 const LOOKS: Record<Mood, MoodLook> = {
@@ -89,6 +91,11 @@ export class Cat3DView {
   /** When the next hop comes while the activity asks for hops (playing with a toy), s of the frame clock. */
   private nextHop = 0;
   private clock = 0;
+  /** The room camera, and how far it has moved into the close-up (0 room … 1 close-up). */
+  private roomPos = new THREE.Vector3();
+  private roomLook = new THREE.Vector3();
+  private closeK = 0;
+  private closeTarget = 0;
   /** ?debug: the path drawn on the floor. */
   private pathLine: THREE.Line | null = null;
   private lift = 0;
@@ -111,6 +118,7 @@ export class Cat3DView {
     this.canvas.className = 'cat-3d';
     Object.assign(this.canvas.style, { left: '0', top: '0', width: `${SW}px`, height: `${SH}px` });
     this.aimCamera();
+    this.roomPos.copy(this.camera.position);
   }
 
   /** Point the camera so the home spot and the cat's size match the stage. */
@@ -124,6 +132,34 @@ export class Cat3DView {
       ty += (HOME.y - o.y) * 0.01;
       cam.fov *= 1 + ((o.y - u.y) / UNIT - 1) * 0.5;
     }
+    this.roomLook.set(0, ty, -1);
+  }
+
+  /** "In arms": the camera comes in close to the cat (true) or goes back to the room (false). */
+  setCloseUp(on: boolean) { this.closeTarget = on ? 1 : 0; }
+  get closeUp() { return this.closeTarget > 0; }
+  /** Move the camera between the room and the close-up of the cat, by how far the move has come. */
+  private placeCamera(dt: number) {
+    const k0 = this.closeK;
+    this.closeK += (this.closeTarget - this.closeK) * (1 - Math.exp(-dt * 4));
+    if (Math.abs(this.closeK - this.closeTarget) < 1e-3) this.closeK = this.closeTarget;
+    if (this.closeK === 0 && k0 === 0) return;
+    const k = this.closeK * this.closeK * (3 - 2 * this.closeK);
+    // the close-up looks at the cat's chest from the same side as the room camera, much nearer
+    const look = this.v.set(this.pos.x, CLOSE_LOOK_Y, this.pos.z);
+    const from = this.roomPos.clone().sub(this.roomLook).normalize().multiplyScalar(CLOSE_DIST).add(look);
+    this.camera.position.lerpVectors(this.roomPos, from, k);
+    this.camera.lookAt(look.lerp(this.roomLook, 1 - k));
+    this.camera.updateMatrixWorld();
+  }
+
+  /** The point of the floor under a stage point (where a finger is), kept on the walkable floor. */
+  floorAt(x: number, y: number): Pt {
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2((x / SW) * 2 - 1, 1 - (y / SH) * 2), this.camera);
+    const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+    const p = hit ?? new THREE.Vector3(0, 0, 0);
+    return { x: Math.max(WALKABLE.x0, Math.min(WALKABLE.x1, p.x)), z: Math.max(WALKABLE.z0, Math.min(WALKABLE.z1, p.z)) };
   }
 
   /** A point of the 3D scene in stage units. */
@@ -365,6 +401,7 @@ export class Cat3DView {
     this.bowl?.update(dt);
     this.catBlob.position.set(this.pos.x, 0.02, this.pos.z);
 
+    this.placeCamera(dt);
     // the (invisible) cat box of the page follows the 3D cat, so touches land on it
     const g = this.catStage(), st = this.host.style;
     st.setProperty('--x', g.x.toFixed(1)); st.setProperty('--y', g.y.toFixed(1)); st.setProperty('--s', (g.unit / BOX_UNIT).toFixed(3));

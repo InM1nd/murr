@@ -74,12 +74,18 @@ export const uk = {
     tooTired: (name: string) => `${name} надто втомився для ігор.`,
     feedFirst: 'Спершу нагодуй — на голодний шлунок не грається.',
     playedEnough: (name: string) => `${name} награвся!`,
+    holdCross: (name: string) => `${name} сердиться — зараз не до обіймів.`,
+    holdTrust: (name: string) => `${name} ще не настільки тобі довіряє, щоб іти на ручки.`,
   },
+
+  /** The bubbles over the cat after a tap, and leaving the "in arms" close-up. */
+  touch: { pet: 'Гладити', play: 'Гратися', hold: 'На ручки', letGo: 'Відпустити' },
 
   /** The short phrase after the cat's name in the top bar. */
   status: {
     sleep: 'спить',
     eat: 'наминає корм',
+    held: 'на ручках',
     purr: 'муркоче',
     angry: 'сердиться',
     litter: 'незадоволений лотком',

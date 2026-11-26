@@ -84,7 +84,12 @@ export function createActions(ctx: Ctx, effects: Fx) {
   game.on((ev) => {
     lastEv = ev;
     if (ev === 'scratch') { scratchFx(); setTimeout(() => sfx.meow('grumpy'), 180); }
-    if (ev === 'play-start') { shared.toy = { x: 252, y: 420 }; shared.combo = 0; }
+    if (ev === 'play-start') {
+      // the feather appears beside the cat, wherever it is in the room
+      const at = cat.is3D ? cat.view3d!.catStage() : null;
+      shared.toy = at ? { x: Math.min(380, at.x + 70), y: Math.max(160, at.y - 60) } : { x: 252, y: 420 };
+      shared.combo = 0;
+    }
     if (ev === 'play-end') { room.setToy(null); cat.view3d?.aimAt(null); }
     if (ev === 'wake' && game.activity?.kind === 'angry') sfx.meow('grumpy');
   });

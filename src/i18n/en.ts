@@ -74,11 +74,16 @@ export const en: Strings = {
     tooTired: (name) => `${name} is too tired to play.`,
     feedFirst: 'Feed him first — nobody plays on an empty stomach.',
     playedEnough: (name) => `${name} has played enough!`,
+    holdCross: (name) => `${name} is cross — no cuddles right now.`,
+    holdTrust: (name) => `${name} doesn't trust you enough to be picked up yet.`,
   },
+
+  touch: { pet: 'Pet', play: 'Play', hold: 'Hold', letGo: 'Let go' },
 
   status: {
     sleep: 'sleeping',
     eat: 'munching away',
+    held: 'in your arms',
     purr: 'purring',
     angry: 'cross',
     litter: 'unhappy about the litter box',

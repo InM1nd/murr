@@ -18,6 +18,51 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); });
 
+describe('touching the cat', () => {
+  const make = () => { const said: string[] = []; const game = new Game((text) => said.push(text)); return { game, said }; };
+
+  it('a tap makes it stop and look at you, unless it is asleep, cross or eating', () => {
+    const { game } = make();
+    expect(game.attend()).toBe(true);
+    expect(game.activity?.kind).toBe('attend');
+    expect(game.busy).toBe(true);
+    game.s.care.asleep = true;
+    expect(game.attend()).toBe(false);
+  });
+
+  it('stroking it while it looks at you turns into purring', () => {
+    const { game } = make();
+    game.attend();
+    game.pet(5);
+    expect(game.activity?.kind).toBe('purr');
+  });
+
+  it('it lets you pick it up with enough trust, and the game drives it while it is held', () => {
+    const { game } = make();
+    game.s.care.trust = 30;
+    expect(game.hold()).toBe(true);
+    expect(game.held).toBe(true);
+    expect(game.busy).toBe(true);
+    game.release();
+    expect(game.held).toBe(false);
+    expect(game.busy).toBe(false);
+  });
+
+  it('it refuses, and says why, with too little trust, when cross, or asleep', () => {
+    const { game, said } = make();
+    game.s.care.trust = 10;
+    expect(game.hold()).toBe(false);
+    game.s.care.trust = 60;
+    game.pet(1000);                       // over-stroked: it scratches and is cross
+    expect(game.hold()).toBe(false);
+    game.activity = null;
+    game.s.care.asleep = true;
+    expect(game.hold()).toBe(false);
+    expect(said).toHaveLength(3);
+    expect(game.held).toBe(false);
+  });
+});
+
 describe('Game.save', () => {
   it('writes the save when nothing mirrors it (web app)', () => {
     const game = new Game(() => {});

@@ -95,6 +95,28 @@
 /* ---------- speech bubble ---------- */
 .bubble { background: var(--fibre), #fffaf2; color: var(--felt-ink); font-weight: 900; box-shadow: 0 3px 0 var(--felt-edge), 0 8px 16px rgba(60, 25, 10, .25); }
 
+/* ---------- after a tap: Pet / Play / Hold, three felt patches over the cat ---------- */
+.choices { display: flex; gap: 6px; pointer-events: auto; animation: choicesIn .35s var(--spring) both; }
+.choice {
+  font: 900 14px/1 var(--font); color: var(--felt-ink); cursor: pointer;
+  min-height: 40px; padding: 0 13px; border: 0; border-radius: 20px;
+  background: var(--fibre), linear-gradient(#fffaf2, var(--felt-cream-2));
+  box-shadow: 0 3px 0 var(--felt-edge), 0 8px 14px rgba(60, 25, 10, .25);
+  outline: 1.5px dashed var(--stitch); outline-offset: -4px;
+}
+.choice:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--felt-edge), 0 4px 8px rgba(60, 25, 10, .25); }
+.choice-pet { background: var(--fibre), linear-gradient(#ffd6dc, #f6aab6); }
+.choice-play { background: var(--fibre), linear-gradient(#e6d7ff, #c2a9f2); }
+.choice-hold { background: var(--fibre), linear-gradient(#ffe7b0, #f6c66a); }
+@keyframes choicesIn { 0% { opacity: 0; transform: translate(-50%, -30%) scale(.6); } 100% { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+
+/* ---------- in arms: the way out ---------- */
+.let-go {
+  position: absolute; z-index: 5; left: 50%; transform: translateX(-50%);
+  top: calc(var(--inset-top, env(safe-area-inset-top)) + 80px);
+  font: 900 15px/1 var(--font); min-height: 44px; padding: 0 20px; border-radius: 22px; cursor: pointer;
+}
+
 /* ---------- sheets: settings, welcome, gift ---------- */
 .sheet {
   background: var(--fibre), linear-gradient(var(--felt-cream), #efd9bb);

@@ -5,6 +5,7 @@ import { t } from '../i18n';
 
 export function statusText(game: Game, m: Mood): string {
   const st = game.s.care.stats;
+  if (game.held && m !== 'purr') return t.status.held;
   switch (m) {
     case 'sleep': return t.status.sleep;
     case 'eat': return t.status.eat;

@@ -6,9 +6,19 @@
 import type { ActivityId } from '../data/activities';
 import type { Mood } from '../game';
 import { timeOfDay } from '../hud';
-import { createLife, type World } from '../cat/activity';
+import { createLife, type ActLook, type World } from '../cat/activity';
+import type { Cat3DView } from '../cat3dview';
+import type { Pt } from '../scene/nav';
 import { spotAt, type Spot } from '../scene/slots';
 import type { Ctx } from './context';
+
+const FACING_YOU: ActLook = { pose: 'sit', yaw: 0, tail: 0.4 };
+/**
+ * Going after the feather, in cat units: the floor under it is taken this far (stage px) below
+ * the drawn tip; the cat stops this short of it, does not bother when nearer than `near`, and
+ * only changes course when the feather has moved on by `retarget`.
+ */
+const CHASE = { belowToy: 40, stopShort: 0.75, near: 1.1, retarget: 0.35 };
 
 export function createCatLife(ctx: Ctx) {
   const { game, cat, shared } = ctx;
@@ -26,6 +36,21 @@ export function createCatLife(ctx: Ctx) {
     });
   }
 
+  /**
+   * Playing: the cat goes after the feather wherever it is in the room, stopping a pounce short
+   * of the floor under it; once near, it turns to it and pounces (app/loop.ts).
+   */
+  let chaseTo: Pt | null = null;
+  function chase(body: Cat3DView) {
+    const under = body.floorAt(shared.toy.x, shared.toy.y + CHASE.belowToy);
+    const at = body.at, d = Math.hypot(under.x - at.x, under.z - at.z);
+    if (d < CHASE.near) return;
+    const to = { x: under.x + ((at.x - under.x) / d) * CHASE.stopShort, z: under.z + ((at.z - under.z) / d) * CHASE.stopShort };
+    if (chaseTo && Math.hypot(to.x - chaseTo.x, to.z - chaseTo.z) < CHASE.retarget) return;
+    chaseTo = to;
+    body.goTo(to);
+  }
+
   function world(): World {
     const care = game.s.care, tod = timeOfDay();
     return {
@@ -41,10 +66,15 @@ export function createCatLife(ctx: Ctx) {
     life.update(now, world(), game, body);
 
     if (game.busy) {
-      // the game drives the cat: to its bed, to the bowl, to where the feather is; stroked or cross, it stays put
-      const spot: Spot | null = mood === 'sleep' ? 'bed' : mood === 'eat' ? 'bowl' : game.playing ? 'play' : null;
-      if (spot) body.goTo(spotAt(spot));
-      else if (!wasBusy) body.stop();
+      // the game drives the cat: to its bed, to the bowl, after the feather; stroked, tapped, held or cross, it stays put
+      if (game.playing) chase(body);
+      else {
+        const spot: Spot | null = mood === 'sleep' ? 'bed' : mood === 'eat' ? 'bowl' : null;
+        if (spot) body.goTo(spotAt(spot));
+        else if (!wasBusy) body.stop();
+      }
+      // tapped or in arms: it sits and looks at you
+      if (game.held || game.activity?.kind === 'attend') body.act(FACING_YOU);
     }
     wasBusy = game.busy;
 

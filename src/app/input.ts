@@ -1,17 +1,19 @@
 // Touch and mouse in the room: the cat's eyes follow the pointer, the feather toy follows
-// it while playing, strokes on the cat are petting, a quick tap is a boop, and the gift is collected.
+// it while playing, strokes on the cat are petting, a quick tap gets its attention (touch.ts),
+// and the gift is collected.
 
-import { t } from '../i18n';
 import { GIFT } from '../room';
 import { sfx } from '../sound';
 import type { Actions } from './actions';
-import { pick, rand, type Ctx } from './context';
+import { rand, type Ctx } from './context';
 import type { Fx } from './fx';
+import { createTouch } from './touch';
 
 export function initInput(ctx: Ctx, effects: Fx, actions: Actions) {
   const { scene, game, room, cat, shared } = ctx;
-  const { fx, headStage, hearts, bubble, sparkles, SPARK_V } = effects;
+  const { fx, hearts, sparkles, SPARK_V } = effects;
   const { handlePet } = actions;
+  const touch = createTouch(ctx, effects, actions);
 
   let lastTrail = 0;
   let petting = false;
@@ -49,23 +51,10 @@ export function initInput(ctx: Ctx, effects: Fx, actions: Actions) {
     down = { x: e.clientX, y: e.clientY, t: performance.now() };
   });
   window.addEventListener('pointerup', (e) => {
-    // A quick tap on the cat (no stroke) is a boop.
-    if (down && performance.now() - down.t < 280 && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 10) boop();
+    // A quick tap on the cat (no stroke): it stops and looks at you, with Pet / Play / Hold over it (touch.ts).
+    if (down && performance.now() - down.t < 280 && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 10) touch.tap();
     petting = false; lastPt = null; down = null;
   });
-
-  function boop() {
-    if (game.s.care.asleep) {
-      const h = headStage();
-      fx('z', h.x + 26, h.y - 16, 'zzz', 2600);
-      return;
-    }
-    cat.boop();
-    if (game.activity?.kind === 'angry') { sfx.meow('grumpy'); bubble(t.say.hiss); return; }
-    sfx.meow(Math.random() < 0.5 ? 'short' : 'happy');
-    bubble(pick(t.say.meows));
-    handlePet(game.pet(3));
-  }
 
   room.giftEl().addEventListener('click', () => {
     const isNew = !!game.s.gifts.pending && !game.s.gifts.found.includes(game.s.gifts.pending);
