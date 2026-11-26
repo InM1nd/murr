@@ -1,5 +1,5 @@
 // Builds the prop models with Blender:  npm run models [-- name ...]
-// and repairs the cat's mesh:           npm run cat [-- views]
+// and the cat (mesh, paint, skeleton, clips): npm run cat [-- views | who | rig]
 //
 // Blender is looked for in BLENDER (an environment variable with the full path to the
 // program), then on PATH, then in the usual install folders (Steam, Program Files).
@@ -8,6 +8,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { packWeights } from './glb-weights.mjs';
 
 function findBlender() {
   const candidates = [process.env.BLENDER];
@@ -47,6 +48,9 @@ if (cat) {
   // the atlas goes to the game as a .webp: a quarter of the size of the PNG
   const { default: sharp } = await import('sharp');
   await sharp('.shots/cat/atlas.png').webp({ quality: 90 }).toFile('public/models/cat-atlas.webp');
+  // the skin weights as bytes rather than floats
+  const [before, after] = packWeights('public/models/cat.glb');
+  console.log(`cat.glb skin weights packed: ${(before / 1024).toFixed(0)} → ${(after / 1024).toFixed(0)} KB`);
   for (const f of ['cat.glb', 'cat-atlas.webp', 'cat.json']) console.log(`${f}: ${(fs.statSync(`public/models/${f}`).size / 1024).toFixed(0)} KB`);
   console.log('Pictures to check: .shots/cat/ (painted-*.png)');
   process.exit(0);

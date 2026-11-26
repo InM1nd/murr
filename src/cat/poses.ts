@@ -1,9 +1,17 @@
-// The cat's skeleton by name and its poses: plain tables of bone rotations that Cat3D blends
-// between, with procedural layers (breathing, walk, tail wave, look-at) added on top.
+// The poses the cat can hold, by name. The cat built in Blender brings each as a clip in
+// cat.glb (models/cat/clips.py). The tables below are the fallback skeleton's poses
+// (src/cat/rig-fallback.ts): plain bone rotations that Cat3D blends between, with procedural
+// layers (breathing, walk, tail wave, look-at) added on top. The newer poses have no table;
+// on the fallback skeleton they show as the nearest older one (FALLBACK).
 
 import * as THREE from 'three';
 
-export type PoseName = 'stand' | 'sit' | 'lie' | 'eat' | 'bow' | 'angry';
+export type PoseName = 'stand' | 'sit' | 'lie' | 'eat' | 'bow' | 'angry' | 'sleep' | 'stretch' | 'groom' | 'beg' | 'scratch';
+type TablePose = 'stand' | 'sit' | 'lie' | 'eat' | 'bow' | 'angry';
+export const FALLBACK: Record<PoseName, TablePose> = {
+  stand: 'stand', sit: 'sit', lie: 'lie', eat: 'eat', bow: 'bow', angry: 'angry',
+  sleep: 'lie', stretch: 'bow', groom: 'sit', beg: 'sit', scratch: 'stand',
+};
 export type BoneName =
   | 'root' | 'hips' | 'chest' | 'head' | 'earL' | 'earR'
   | 'flU' | 'flL' | 'frU' | 'frL' | 'hlU' | 'hlL' | 'hrU' | 'hrL' | 'tail1' | 'tail2' | 'tail3' | 'tail4' | 'tail5';
@@ -34,7 +42,7 @@ function tailShape(bodyPitch: number, segs: Array<[number, number]>): Partial<Re
   return out;
 }
 
-export const POSES: Record<PoseName, Pose> = {
+export const POSES: Record<TablePose, Pose> = {
   // up like a question mark: a content cat
   stand: { ...tailShape(0, [[50, 0], [63, 0], [68, 0], [52, 0], [28, 0]]) },
   sit: {

@@ -1,13 +1,16 @@
 // Dev-only: contact sheet of the 3D cat.
 //   /viewer.html            six directions, standing
 //   /viewer.html?pose=sit   six directions, one pose
-//   /viewer.html?poses      every pose from the game camera
+//   /viewer.html?poses      every pose from the game camera (clips of cat.glb, or the fallback's tables)
 //   &debug                  plain clay (shape only)   &shells=10   &t=1.3 (animation time)
 import * as THREE from 'three';
+import { FALLBACK } from '../cat/poses';
 import { Cat3D, POSES, type PoseName } from '../cat3d';
 
 const q = new URLSearchParams(location.search);
-const W = 1200, H = 800, COLS = 3, ROWS = 2;
+const W = 1200, H = 800;
+// every pose on one sheet needs a finer grid than the six directions
+const COLS = q.has('poses') ? 4 : 3, ROWS = q.has('poses') ? 3 : 2;
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setSize(W, H);
 renderer.setScissorTest(true);
@@ -51,7 +54,7 @@ function sheet(pose: PoseName | 'all', time = 0, eyes: 'open' | 'closed' | 'happ
   renderer.setScissorTest(false); renderer.clear(); renderer.setScissorTest(true);
   cat.eyes.closed = eyes === 'closed' ? 1 : 0; cat.eyes.happy = eyes === 'happy' ? 1 : 0; cat.eyes.angry = eyes === 'angry' ? 1 : 0; cat.eyes.half = eyes === 'half' ? 1 : 0;
   if (pose === 'all') {
-    (['stand', 'sit', 'lie', 'eat', 'bow', 'angry'] as PoseName[]).forEach((p, i) => { settle(p, time); cell(i, p, gameCam()); });
+    (Object.keys(FALLBACK) as PoseName[]).forEach((p, i) => { settle(p, time); cell(i, p, gameCam()); });
     return;
   }
   // force a re-blend even if the pose name is unchanged (pose tables may have been edited live)

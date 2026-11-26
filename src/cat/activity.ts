@@ -55,7 +55,7 @@ export type Phase = 'go' | 'enter' | 'loop' | 'exit';
 const LOOKS: Record<ActivityId, ActLook> = {
   sit: { pose: 'sit' },
   wander: { pose: 'stand', yaw: 'keep' },
-  stretch: { pose: 'bow', yaw: 'keep' },
+  stretch: { pose: 'stretch', yaw: 'keep' },
   sunnap: { pose: 'lie', closed: 1, yaw: -0.95, tail: 0.05 },
   eat: { pose: 'eat', yaw: SLOTS.bowl, happy: 1 },
   sleep: { pose: 'stand', yaw: 'keep' },

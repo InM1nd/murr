@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import type { ActLook } from './cat/activity';
 import { Cat3D, type PoseName } from './cat3d';
 import { bowlFromModel, makeBed, makeBowl, makeLamp, makeLitter, makePicture, makePlant, makeRug, makeShelf, type Bowl, type Lamp, type Litter } from './props3d';
-import { findPath, type Obstacle, type Pt } from './scene/nav';
+import { findPath, pathLength, type Obstacle, type Pt } from './scene/nav';
 import { QualityGovernor, TIERS, type QualitySetting, type Tier } from './scene/quality';
 import { propModel } from './scene/props';
 import { buildRoom, type Room3D, type Tod } from './scene/room3d';
@@ -26,6 +26,8 @@ const HOME = { x: 200, y: 540 }, UNIT = 85;
 /** The page's touch box for the cat was drawn for a cat this big (stage px per unit). */
 const BOX_UNIT = 136;
 const WALK_SPEED = 2.0;
+/** With the built skeleton's run clip the cat runs on a long way, and slows to a walk near the end. */
+const RUN_SPEED = 3.4, RUN_FROM = 2.6, RUN_UNTIL = 0.8;
 
 interface MoodLook { pose: PoseName; closed?: number; happy?: number; angry?: number; half?: number; pupil?: number; tail: number; yaw?: number; lookY?: number; shiver?: number }
 const LOOKS: Record<Mood, MoodLook> = {
@@ -35,7 +37,7 @@ const LOOKS: Record<Mood, MoodLook> = {
   purr: { pose: 'sit', happy: 1, tail: 0.12, shiver: 1, lookY: -0.25 },
   eat: { pose: 'eat', happy: 1, tail: 0.3 },
   play: { pose: 'bow', tail: 0.85, pupil: 1.32 },
-  sleep: { pose: 'lie', closed: 1, tail: 0, yaw: -0.95 },
+  sleep: { pose: 'sleep', closed: 1, tail: 0, yaw: -0.95 },
   sleepy: { pose: 'sit', tail: 0.08, lookY: 0.55, half: 1, pupil: 0.9 },
 };
 const REST_YAW = 0.2;   // sitting, the cat is turned a touch to one side: nicer than dead-on
@@ -81,6 +83,7 @@ export class Cat3DView {
   private actLook: ActLook | null = null;
   /** The way the cat last walked, for poses that keep it. */
   private walkYaw = REST_YAW;
+  private running = false;
   /** ?debug: the path drawn on the floor. */
   private pathLine: THREE.Line | null = null;
   private lift = 0;
@@ -312,7 +315,9 @@ export class Cat3DView {
 
     // walk the path, one leg at a time
     if (!this.placed) { this.pos.set(this.target.x, 0, this.target.z); this.placed = true; }
-    let dx = 0, dz = 0, left = WALK_SPEED * dt;
+    const ahead = this.path.length ? pathLength({ x: this.pos.x, z: this.pos.z }, this.path) : 0;
+    this.running = cat.hasClips && (this.running ? ahead > RUN_UNTIL : ahead > RUN_FROM);
+    let dx = 0, dz = 0, left = (this.running ? RUN_SPEED : WALK_SPEED) * dt;
     while (this.path.length && left > 0) {
       dx = this.path[0].x - this.pos.x; dz = this.path[0].z - this.pos.z;
       const d = Math.hypot(dx, dz);
@@ -333,7 +338,7 @@ export class Cat3DView {
     else if (turn) yaw = Math.atan2(turn.x - this.pos.x, turn.z - this.pos.z);
     else if (this.mood === 'eat') yaw = Math.atan2(SLOTS.bowl.x - this.pos.x, SLOTS.bowl.z - this.pos.z);
     else if (this.mood === 'play' && this.playYaw !== null) yaw = this.playYaw;
-    cat.setWalking(walking);
+    cat.setWalking(walking, this.running);
     cat.setPose(walking ? 'stand' : look.pose, walking ? 0.25 : 0.55);
     cat.face(yaw);
     cat.eyes.closed = walking ? 0 : look.closed ?? 0;

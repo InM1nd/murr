@@ -501,16 +501,24 @@ def game_info(marks, tail_m, join):
     }
 
 
-def export(ob, path):
-    """The mesh for the game: positions, normals, the atlas UVs and the tail mark (as _tail: 1 + distance along the tail, 0 on the body)."""
+def export(ob, path, arm):
+    """
+    The cat for the game: the mesh (positions, normals, the atlas UVs, the tail mark as _tail:
+    1 + distance along the tail, 0 on the body), its skeleton and skin weights, and every clip
+    as a glTF animation of its own.
+    """
     ob.data.materials.clear()
     ob.data.attributes['tail'].name = '_tail'
-    common.only(ob)
+    for o in bpy.context.scene.objects:
+        o.select_set(o is ob or o is arm)
+    bpy.context.view_layer.objects.active = arm
     os.makedirs(os.path.dirname(path), exist_ok=True)
     bpy.ops.export_scene.gltf(
-        filepath=path, export_format='GLB', use_selection=True, export_yup=True, export_apply=True,
+        filepath=path, export_format='GLB', use_selection=True, export_yup=True, export_apply=False,
         export_materials='NONE', export_normals=True, export_texcoords=True, export_attributes=True,
-        export_vertex_color='NONE', export_animations=False, export_skins=False, export_morph=False,
+        export_vertex_color='NONE', export_morph=False,
+        export_skins=True, export_def_bones=False,
+        export_animations=True, export_animation_mode='ACTIONS', export_anim_slide_to_zero=True,
     )
     ob.data.attributes['_tail'].name = 'tail'
 
