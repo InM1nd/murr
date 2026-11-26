@@ -74,7 +74,13 @@ export class Game {
   // ---------- persistence ----------
   /** Called with the stored text after every save (used to mirror it to the cloud). */
   afterSave: ((json: string) => void) | null = null;
-  save() { if (!this.locked) this.afterSave?.(writeSave(platform.kv, this.s, Date.now())); }
+  save() {
+    if (this.locked) return;
+    // The write stays a statement of its own: as the argument of `afterSave?.(…)` it would be
+    // skipped whenever there is no mirror (the web app), since an optional call drops its arguments.
+    const json = writeSave(platform.kv, this.s, Date.now());
+    this.afterSave?.(json);
+  }
   reset() { clearSave(platform.kv); this.locked = false; this.s = fresh(Date.now()); this.activity = null; this.playing = false; this.save(); this.emit('reset'); }
 
   get day() { return Math.floor((Date.now() - this.s.cat.bornAt) / (24 * HOUR)) + 1; }
