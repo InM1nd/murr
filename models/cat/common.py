@@ -24,6 +24,7 @@ VIEWS = [
     ('chin', (0.55, -1, -0.4), (0, -0.5, 1.25), 1.25),
     ('paws', (0.5, -1, 0.5), (0, -0.2, 0.25), 1.3),
     ('rear', (-0.6, 1, 0.35), (0, 0.4, 0.9), 2.6),
+    ('belly', (0.35, -0.25, -1), (0, 0.15, 0.5), 2.6),
 ]
 
 
@@ -82,15 +83,18 @@ def load_cat():
     return ob
 
 
-def shoot(scene, cam, sun, ob, label, views=None):
-    """Clay pictures of `ob` alone, named <label>-<view>.png."""
+def shoot(scene, cam, sun, ob, label, views=None, material=None):
+    """Pictures of `ob` alone (plain clay unless a material is given), named <label>-<view>.png."""
     os.makedirs(SHOTS, exist_ok=True)
     for other in [o for o in scene.objects if o.type == 'MESH']:
         other.hide_render = other is not ob
     for p in ob.data.polygons:
         p.use_smooth = True
     ob.data.materials.clear()
-    ob.data.materials.append(clay())
+    ob.data.materials.append(material or clay())
+    scene.render.engine = 'BLENDER_EEVEE'
+    # colours as they are in the picture: no film-like tone curve
+    scene.view_settings.view_transform = 'Standard' if material else 'AgX'
     for name, direction, target, scale in VIEWS:
         if views and name not in views:
             continue

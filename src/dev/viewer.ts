@@ -2,7 +2,7 @@
 //   /viewer.html            six directions, standing
 //   /viewer.html?pose=sit   six directions, one pose
 //   /viewer.html?poses      every pose from the game camera
-//   &debug                  colour by projection source   &shells=10   &t=1.3 (animation time)
+//   &debug                  plain clay (shape only)   &shells=10   &t=1.3 (animation time)
 import * as THREE from 'three';
 import { Cat3D, POSES, type PoseName } from '../cat3d';
 
@@ -17,7 +17,7 @@ scene.background = new THREE.Color('#c9c8c9');
 const grid = new THREE.GridHelper(4, 8, '#999', '#bbb');
 scene.add(grid);
 
-const cat = await Cat3D.load('/models/', { debug: q.has('debug'), shells: Number(q.get('shells') ?? 0), file: q.get('file') ?? undefined, tidy: !q.has('raw'), chin: !q.has('nochin'), jaw: !q.has('nojaw'), chinAmp: q.has('chin') ? Number(q.get('chin')) : undefined });
+const cat = await Cat3D.load('/models/', { debug: q.has('debug'), shells: Number(q.get('shells') ?? 0) });
 scene.add(cat.group);
 Object.assign(window, { cat, THREE, POSES });
 const labels = document.getElementById('labels')!;

@@ -26,7 +26,9 @@ def measure(bm):
         if b - a > gap:
             gap, split = b - a, (a + b) / 2
     front = [y for y in paws if y < split]
+    hind = [y for y in paws if y >= split]
     y_front = sum(front) / len(front)
+    y_hind = sum(hind) / len(hind)
     # walk from the back end forward in slices: the stub is thin, then the rump is suddenly tall
     y_max, y_min = max(v.co.y for v in bm.verts), min(v.co.y for v in bm.verts)
     SL = 48
@@ -37,7 +39,7 @@ def measure(bm):
     y_of = lambda s: y_max - s / SL * (y_max - y_min)
     y_stub = next((y_of(s) for s in range(SL) if hi[s] - lo[s] > H * 0.17), y_max)
     y_rump = next((y_of(s) for s in range(SL) if hi[s] - lo[s] > H * 0.42), y_max)
-    return {'H': H, 'y_front': y_front, 'y_stub': y_stub, 'y_rump': y_rump}
+    return {'H': H, 'y_front': y_front, 'y_hind': y_hind, 'y_stub': y_stub, 'y_rump': y_rump, 'y_nose': y_min}
 
 
 def relax(weights, rounds, factor=0.5):
@@ -271,18 +273,24 @@ def remove_stub(bm, m):
 TAIL_UP = 0.6          # the tail is modelled pointing back and this far (radians) above level, as the game expects
 
 
+def tail_frame(m):
+    """Where the tail grows from (Blender space), which way it points, how long and thick it is."""
+    H = m['H']
+    return {'root': Vector((0, m['y_rump'], H * 0.47)), 'along': Vector((0, math.cos(TAIL_UP), math.sin(TAIL_UP))),
+            'length': H * 0.5, 'radius': H * 0.08}
+
+
 def add_tail(bm, m, segments=16, rings=30):
     """
     A real tail, as in the drawn cat: thick and plush, a little thinner in the middle, with a
     plump rounded tip, growing out of the top of the rump. Its root is sunk into the body, so
     the two meet without a gap; they stay separate surfaces (the tail bends, the rump does not).
     """
-    H, y_rump = m['H'], m['y_rump']
-    root = Vector((0, y_rump, H * 0.47))
-    along = Vector((0, math.cos(TAIL_UP), math.sin(TAIL_UP)))
+    frame = tail_frame(m)
+    root, along, length, r_base = frame['root'], frame['along'], frame['length'], frame['radius']
     up = Vector((0, -math.sin(TAIL_UP), math.cos(TAIL_UP)))
     side = Vector((1, 0, 0))
-    length, r_base, s_cap, cap = H * 0.5, H * 0.08, 0.86, 5
+    s_cap, cap = 0.86, 5
     profile = []
     for j in range(rings):
         s = j / (rings - 1) * s_cap

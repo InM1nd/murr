@@ -43,7 +43,14 @@ const lines = `${run.stdout}\n${run.stderr}`.split(/\r?\n/);
 const failed = run.status !== 0 || lines.some((l) => l.startsWith('Traceback'));
 for (const l of lines) if (/^MODEL |^CAT |Traceback|Error|^\s+File "/.test(l)) console.log(l);
 if (failed) { console.error('Building the models failed.'); process.exit(1); }
-if (cat) process.exit(0);
+if (cat) {
+  // the atlas goes to the game as a .webp: a quarter of the size of the PNG
+  const { default: sharp } = await import('sharp');
+  await sharp('.shots/cat/atlas.png').webp({ quality: 90 }).toFile('public/models/cat-atlas.webp');
+  for (const f of ['cat.glb', 'cat-atlas.webp', 'cat.json']) console.log(`${f}: ${(fs.statSync(`public/models/${f}`).size / 1024).toFixed(0)} KB`);
+  console.log('Pictures to check: .shots/cat/ (painted-*.png)');
+  process.exit(0);
+}
 
 const out = 'public/models/props';
 for (const f of fs.readdirSync(out).filter((f) => f.endsWith('.glb') && (!names.length || names.includes(f.slice(0, -4))))) console.log(`${f}: ${describe(path.join(out, f))}`);

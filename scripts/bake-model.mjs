@@ -1,20 +1,21 @@
-// Prepare textures for the 3D cat.
-// The raw model from the generator has shape only, so the game "paints" it by
-// projecting reference renders (front / left / right / back / top) onto it.
-// This script turns those renders into projection textures:
+// Prepare the pictures the 3D cat is painted from.
+// The raw model from the generator has shape only, so the cat build (models/cat/paint.py)
+// paints it by projecting reference renders (front / left / right / back / top) onto it.
+// This script turns those renders into projection pictures:
 //   - removes the studio backdrop,
 //   - bleeds the fur colour outwards so slightly misaligned edges never pick up grey,
 //   - crops each picture to the cat so the texture pixels are spent on fur, not backdrop,
 //   - erases painted whiskers (the game adds real 3D ones),
 //   - finds the eyes in the front view (the game draws eyes and eyelids itself),
-//   - records where the cat sits in each picture (public/models/barsik.json).
+//   - records where the cat sits in each picture (barsik.json).
+// They go to models/cat/pictures/; run `npm run cat` afterwards to paint the cat again.
 //   npm run bake
 import sharp from 'sharp';
 import fs from 'node:fs';
 import { cutout } from './matte.mjs';
 
 const SRC = 'model-src';
-const OUT = 'public/models';
+const OUT = 'models/cat/pictures';
 const SIZE = 1024;
 // Set to true only if the source renders have whiskers painted on (the first sheet did).
 const ERASE_WHISKERS = false;
