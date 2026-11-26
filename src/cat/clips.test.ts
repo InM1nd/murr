@@ -52,6 +52,14 @@ describe('clip player', () => {
     expect(angle(neck.quaternion)).toBeCloseTo(70, 3);
   });
 
+  it('a restarted clip begins again from its start', () => {
+    const { neck, player } = setup();
+    player.apply({ nod: 1 }, 0.5);
+    player.restart('nod');
+    player.apply({ nod: 1 }, 0.25);
+    expect(angle(neck.quaternion)).toBeCloseTo(20, 1);
+  });
+
   it('running clips move on with time; a held one stays where it was put', () => {
     const { neck, player } = setup();
     player.apply({ nod: 1 }, 0.5);

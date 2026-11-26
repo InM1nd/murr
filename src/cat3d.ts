@@ -298,6 +298,7 @@ export class Cat3D {
     this.from = this.current();
     this.to = POSES[FALLBACK[name]];
     this.poseName = name;
+    this.clips?.restart(name);
     this.blend = 0;
     this.blendSpeed = 1 / Math.max(0.05, seconds);
   }

@@ -117,12 +117,16 @@ BOW = pose(   # play bow: chest down on the forearms, rump up, head up looking a
     tail=(0.5, [(65, 0), (80, 0), (85, 0), (78, 0), (60, 0)]),
 )
 
+# The arched back: up on straight legs, the middle of the back humped, head low, ears flat, tail
+# up and bent over. An angry cat stands side-on to look bigger (the game turns the body: angry
+# in LOOKS, cat3dview.ts) and turns its head to whoever it is cross with: the neck turns to its right.
 ANGRY = pose(
-    y=0.04,
-    hips=(-0.24, 0, 0), chest=(0.26, 0, 0), neck=(0.1, 0, 0),
+    y=0.17,
+    hips=(-0.62, 0, 0), chest=(0.56, 0, 0), neck=(-0.2, -0.6, 0.1), head=(0.1, -0.15, 0),
     earL=(0.5, 0, 0.75), earR=(0.5, 0, -0.75),
-    flU=(-0.2, 0, 0.08), frU=(-0.2, 0, -0.08), hlU=(0.22, 0, -0.08), hrU=(0.22, 0, 0.08),
-    tail=(-0.24, [(-8, 0), (-16, 0), (-22, 0), (-20, 0), (-14, 0)]),     # held low and stiff
+    flU=(-0.56, 0, 0.08), frU=(-0.56, 0, -0.08), flL=(-0.05, 0, 0), frL=(-0.05, 0, 0),
+    hlU=(0.62, 0, -0.08), hrU=(0.62, 0, 0.08), hlL=(-0.05, 0, 0), hrL=(-0.05, 0, 0),
+    tail=(-0.62, [(60, 0), (85, 0), (80, 0), (45, 0), (0, 0)]),
 )
 
 # New poses.
@@ -136,13 +140,25 @@ SLEEP = pose(   # curled up: both ends of the body swung to its left, nose down 
     tail=(0.02, [(-28, 30), (-12, 75), (-4, 120), (0, 160), (0, 190)]),
 )
 
-STRETCH = pose(   # the long stretch after a nap: front legs reaching far forward, chest to the floor, head up
-    y=-0.2,
-    root=(0.6, 0, 0), chest=(0.25, 0, 0), neck=(-1.1, 0, 0), head=(-0.15, 0, 0),
-    flU=(-1.85, 0, 0.08), frU=(-1.85, 0, -0.08), flL=(0.05, 0, 0), frL=(0.05, 0, 0), flP=(-0.3, 0, 0), frP=(-0.3, 0, 0),
-    hlU=(-0.5, 0, 0), hrU=(-0.5, 0, 0), hlL=(0.15, 0, 0), hrL=(0.15, 0, 0),
-    earL=(0.2, 0, 0.1), earR=(0.2, 0, -0.1),
-    tail=(0.45, [(70, 0), (80, 0), (85, 0), (80, 0), (65, 0)]),
+# The stretch after a nap comes in two halves (the clip, `stretch`, goes through both).
+# Unlike the play bow it is long and low, not perky: front legs straight out ahead, the chest
+# almost on the floor, the head reaching forward rather than up, the tail out behind.
+STRETCH_FRONT = pose(
+    y=-0.28,
+    root=(0.65, 0, 0), chest=(0.15, 0, 0), neck=(-0.55, 0, 0), head=(-0.1, 0, 0),
+    flU=(-2.15, 0, 0.06), frU=(-2.15, 0, -0.06), flL=(0.0, 0, 0), frL=(0.0, 0, 0), flP=(-0.35, 0, 0), frP=(-0.35, 0, 0),
+    hlU=(-0.65, 0, 0), hrU=(-0.65, 0, 0), hlL=(0.1, 0, 0), hrL=(0.1, 0, 0),
+    earL=(0.35, 0, 0.25), earR=(0.35, 0, -0.25),
+    tail=(0.65, [(30, 0), (25, 0), (20, 0), (15, 0), (10, 0)]),
+)
+# …then the body comes forward over the front paws and one hind leg reaches straight back.
+STRETCH_BACK = pose(
+    y=-0.06, z=0.15,
+    root=(-0.1, 0, 0), chest=(-0.1, 0, 0), neck=(0.15, 0, 0),
+    flU=(0.5, 0, 0.04), frU=(0.5, 0, -0.04),
+    hrU=(0.3, 0, 0), hrL=(0.05, 0, 0), hlU=(1.55, 0, -0.05), hlL=(-0.4, 0, 0), hlP=(0.8, 0, 0),
+    earL=(0.2, 0, 0.15), earR=(0.2, 0, -0.15),
+    tail=(-0.12, [(12, 0), (8, 0), (4, 0), (2, 0), (0, 0)]),
 )
 
 BEG = pose(   # sits up straight, looks up at you, the left paw raised and dangling
@@ -225,14 +241,30 @@ def scratch(ph):
     return add(SCRATCH, flU=(a * 0.25, 0, 0), frU=(b * 0.25, 0, 0), flL=(max(0.0, -a) * 0.4, 0, 0), frL=(max(0.0, -b) * 0.4, 0, 0))
 
 
+def mix(a, b, k):
+    """Between two poses, k = 0..1, eased in and out."""
+    k = k * k * (3 - 2 * k)
+    out = {'y': a['y'] + (b['y'] - a['y']) * k, 'z': a['z'] + (b['z'] - a['z']) * k, 'rot': {}}
+    for name in set(a['rot']) | set(b['rot']):
+        out['rot'][name] = a['rot'].get(name, Quaternion()).slerp(b['rot'].get(name, Quaternion()), k)
+    return out
+
+
+def sequence(keys, t):
+    """The pose at t (0..1) of a run of (time, pose) keys."""
+    for (t0, a), (t1, b) in zip(keys, keys[1:]):
+        if t <= t1:
+            return a if t1 == t0 else mix(a, b, (t - t0) / (t1 - t0))
+    return keys[-1][1]
+
+
+def stretch(t):
+    """The stretch after a nap, t = 0..1: front half, hold, the body forward and a hind leg back, hold, stand."""
+    return sequence([(0.0, STAND), (0.16, STRETCH_FRONT), (0.45, STRETCH_FRONT), (0.6, STRETCH_BACK), (0.82, STRETCH_BACK), (1.0, STAND)], t)
+
+
 def jump(t):
     """A pounce, t = 0..1: crouch, spring up and forward, land, stand."""
-    def mix(a, b, k):
-        k = k * k * (3 - 2 * k)
-        out = {'y': a['y'] + (b['y'] - a['y']) * k, 'z': a['z'] + (b['z'] - a['z']) * k, 'rot': {}}
-        for name in set(a['rot']) | set(b['rot']):
-            out['rot'][name] = a['rot'].get(name, Quaternion()).slerp(b['rot'].get(name, Quaternion()), k)
-        return out
     crouch = pose(y=-0.2, root=(0.15, 0, 0), neck=(-0.4, 0, 0), flU=(-0.5, 0, 0), frU=(-0.5, 0, 0), flL=(0.4, 0, 0), frL=(0.4, 0, 0),
                   hlU=(-0.75, 0, 0), hrU=(-0.75, 0, 0), hlL=(1.0, 0, 0), hrL=(1.0, 0, 0), tail=(0.15, [(10, 0), (15, 0), (20, 0), (20, 0), (15, 0)]))
     leap = pose(y=0.3, root=(-0.35, 0, 0), neck=(-0.2, 0, 0), flU=(-1.2, 0, 0), frU=(-1.2, 0, 0), flL=(-0.1, 0, 0), frL=(-0.1, 0, 0),
@@ -241,23 +273,25 @@ def jump(t):
                 hlU=(-0.4, 0, 0), hrU=(-0.4, 0, 0), hlL=(0.6, 0, 0), hrL=(0.6, 0, 0), tail=(0.1, [(20, 0), (30, 0), (35, 0), (30, 0), (20, 0)]))
     land = pose(y=-0.12, root=(0.25, 0, 0), neck=(0.1, 0, 0), flU=(-0.3, 0, 0), frU=(-0.3, 0, 0), flL=(0.5, 0, 0), frL=(0.5, 0, 0),
                 hlU=(-0.3, 0, 0), hrU=(-0.3, 0, 0), hlL=(0.4, 0, 0), hrL=(0.4, 0, 0), tail=(0.25, [(30, 0), (40, 0), (45, 0), (40, 0), (25, 0)]))
-    keys = [(0.0, STAND), (0.18, crouch), (0.35, leap), (0.55, apex), (0.8, land), (1.0, STAND)]
-    for (t0, a), (t1, b) in zip(keys, keys[1:]):
-        if t <= t1:
-            return mix(a, b, (t - t0) / (t1 - t0))
-    return STAND
+    return sequence([(0.0, STAND), (0.18, crouch), (0.35, leap), (0.55, apex), (0.8, land), (1.0, STAND)], t)
 
 
-# name → (frames, pose function of phase 0..2π (cycles) or of t 0..1 (one-shots) or a still pose)
+# name → a still pose, or (frames, pose function of the phase 0..2π) for a cycle, or
+# (frames, pose function of t 0..1, 't') for a clip that goes through a sequence once
+# (the game restarts it when the cat takes it up, and holds the jump where it wants it)
 CLIPS = {
     'stand': STAND, 'sit': SIT, 'lie': LIE, 'eat': EAT, 'bow': BOW, 'angry': ANGRY,
-    'sleep': SLEEP, 'stretch': STRETCH,
+    'sleep': SLEEP,
     'walk': (18, walk), 'run': (12, run), 'groom': (36, groom), 'beg': (60, beg), 'scratch': (16, scratch),
-    'jump': (18, jump, 'once'),
+    'stretch': (81, stretch, 't'), 'jump': (18, jump, 't'),
 }
 
-# for the pictures: which frame of each clip to show
-SHOW = {'walk': 4, 'run': 3, 'groom': 6, 'beg': 15, 'scratch': 4, 'jump': 9}
+# for the pictures: which frames of each clip to show (the first is clip-<name>-*, then clip-<name>2-*, …)
+SHOW = {'walk': [4], 'run': [3], 'groom': [6], 'beg': [15], 'scratch': [4], 'jump': [9], 'stretch': [25, 58]}
+
+
+def frames_to_show(name):
+    return SHOW.get(name, [0])
 
 
 def key_pose(arm, p, frame):
@@ -292,10 +326,10 @@ def add_all(arm):
     return f'{len(made)} clips: ' + ', '.join(made)
 
 
-def show(arm, name):
-    """Put the armature in a clip's characteristic frame (for the pictures)."""
+def show(arm, name, frame):
+    """Put the armature in a frame of a clip (for the pictures)."""
     arm.animation_data.action = bpy.data.actions[name]
-    bpy.context.scene.frame_set(SHOW.get(name, 0))
+    bpy.context.scene.frame_set(frame)
 
 
 def reset(arm):

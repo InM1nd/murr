@@ -125,8 +125,9 @@ print(f'CAT rig: {report}')
 print(f'CAT clips: {clips.add_all(arm)}')
 painted = paint.textured(ATLAS)
 for name in clips.CLIPS:
-    clips.show(arm, name)
-    common.shoot(scene, cam, sun, cat, f'clip-{name}', views=['front', 'quarter', 'side'], material=painted)
+    for k, frame in enumerate(clips.frames_to_show(name)):
+        clips.show(arm, name, frame)
+        common.shoot(scene, cam, sun, cat, f'clip-{name}{k + 1 if k else ""}', views=['front', 'quarter', 'side'], material=painted)
 clips.reset(arm)
 
 # for the game: the mesh with its skeleton and clips, the atlas (made a .webp by scripts/models.mjs) and what it needs to know

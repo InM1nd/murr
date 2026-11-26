@@ -33,7 +33,8 @@ interface MoodLook { pose: PoseName; closed?: number; happy?: number; angry?: nu
 const LOOKS: Record<Mood, MoodLook> = {
   calm: { pose: 'sit', tail: 0.2 },
   hungry: { pose: 'sit', tail: 0.5, lookY: -0.7, pupil: 1.2 },
-  angry: { pose: 'angry', angry: 1, tail: 1, pupil: 0.62 },
+  // side-on, to look bigger; the pose turns the head back to the player
+  angry: { pose: 'angry', angry: 1, tail: 1, pupil: 0.62, yaw: 1.05 },
   purr: { pose: 'sit', happy: 1, tail: 0.12, shiver: 1, lookY: -0.25 },
   eat: { pose: 'eat', happy: 1, tail: 0.3 },
   play: { pose: 'bow', tail: 0.85, pupil: 1.32 },

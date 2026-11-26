@@ -32,7 +32,7 @@ export const ACTIVITIES: Record<ActivityId, ActivityDef> = {
   /** Strolls to a random point of the floor. */
   wander: { base: 0.8, need: { stat: 'fun', full: 80, empty: 20 }, tod: { day: 1, eve: 1.2, night: 0.5 }, ms: [3000, 8000], cooldownMs: 10_000, gives: { fun: 0.5 } },
   /** A long stretch, only right after waking (BRAIN.stretchAfterWakeMs). */
-  stretch: { base: 3, tod: ALWAYS, ms: [2000, 3000], cooldownMs: 60_000 },
+  stretch: { base: 3, tod: ALWAYS, ms: [2700, 2800], cooldownMs: 60_000 },   // as long as the clip: front half, then a hind leg
   /** Dozes in the patch of sunlight under the window, only by day and with the sun out. */
   sunnap: { base: 0.9, need: { stat: 'rest', full: 90, empty: 40 }, tod: { day: 1, eve: 0, night: 0 }, ms: [30_000, 90_000], cooldownMs: 120_000, gives: { rest: 3 } },
   /** Goes to the bowl and eats what is left in it, only when there is food and it is not full. */

@@ -33,6 +33,11 @@ export function createClipPlayer(clips: THREE.AnimationClip[], bones: THREE.Bone
   return {
     has: (name: string) => all.has(name),
     names: () => [...all.keys()],
+    /** Run a clip from its start (a sequence such as the stretch should begin at the beginning). */
+    restart(name: string) {
+      const c = all.get(name);
+      if (c) { c.time = 0; c.held = false; }
+    },
     /** One-shots: hold the clip at this point (0..1) instead of letting it run. */
     seek(name: string, t: number) {
       const c = all.get(name);
