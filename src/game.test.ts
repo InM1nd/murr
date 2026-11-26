@@ -47,6 +47,27 @@ describe('Game.save', () => {
     expect(second.s.care.stats.satiety).toBeCloseTo(42, 0);
   });
 
+  it('writes at most once per 2 s, catches up in update(), and saveNow() does not wait', () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    try {
+      const game = new Game(() => {});
+      let writes = 0;
+      game.afterSave = () => { writes++; };
+      game.save();
+      game.s.cat.name = 'Murchyk';
+      game.save();                        // inside the gap: owed, not written
+      expect(writes).toBe(1);
+      expect(JSON.parse(stored.get(SAVE_KEY)!).cat.name).not.toBe('Murchyk');
+      vi.setSystemTime(1_002_000);
+      game.update(16);
+      expect(writes).toBe(2);
+      expect(JSON.parse(stored.get(SAVE_KEY)!).cat.name).toBe('Murchyk');
+      game.save();                        // right after a write: owed again
+      game.saveNow();                     // put away: written at once
+      expect(writes).toBe(3);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('writes nothing over a save from a newer game', () => {
     stored.set(SAVE_KEY, JSON.stringify({ v: 999 }));
     const game = new Game(() => {});

@@ -1,5 +1,6 @@
 // HUD: top bar, need bars, action buttons, toasts, settings, intro and gift cards.
 
+import { HINTS } from './data/care';
 import { GIFTS, STAT_KEYS, type Game, type Gift, type StatKey } from './game';
 import { LANGS, lang, t, type Lang } from './i18n';
 import { platform } from './platform';
@@ -181,10 +182,10 @@ export class Hud {
     }
     this.buttons.get('play')!.classList.toggle('on', g.playing);
     this.buttons.get('light')!.classList.toggle('off', !s.care.lightsOn);
-    this.buttons.get('feed')!.classList.toggle('hint', s.care.stats.satiety < 30 && !s.care.asleep);
-    this.buttons.get('clean')!.classList.toggle('hint', s.care.stats.clean < 30);
-    this.buttons.get('play')!.classList.toggle('hint', s.care.stats.fun < 25 && !s.care.asleep && !g.playing);
-    this.buttons.get('light')!.classList.toggle('hint', s.care.stats.rest < 22 && s.care.lightsOn && !s.care.asleep);
+    this.buttons.get('feed')!.classList.toggle('hint', s.care.stats.satiety < HINTS.feedBelow && !s.care.asleep);
+    this.buttons.get('clean')!.classList.toggle('hint', s.care.stats.clean < HINTS.cleanBelow);
+    this.buttons.get('play')!.classList.toggle('hint', s.care.stats.fun < HINTS.playBelow && !s.care.asleep && !g.playing);
+    this.buttons.get('light')!.classList.toggle('hint', s.care.stats.rest < HINTS.lightBelow && s.care.lightsOn && !s.care.asleep);
   }
 
   private gain(el: HTMLElement, amount: number) {
@@ -274,7 +275,7 @@ export class Hud {
     this.sheet.querySelectorAll<HTMLElement>('.seg-b[data-lang]').forEach((b) => b.addEventListener('click', () => {
       if (b.dataset.lang === lang) return;
       this.game.s.settings.lang = b.dataset.lang as Lang;
-      this.game.save();
+      this.game.saveNow();        // the reload comes next: a write held back by the 2 s gap would be lost
       location.reload();
     }));
     this.sheet.querySelector('.debug-gift')!.addEventListener('click', () => { this.onGiftDebug(); this.sheet.close(); });
