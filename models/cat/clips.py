@@ -179,6 +179,15 @@ GROOM = pose(   # sitting, the left paw brought up in front of the mouth, the he
     tail=(-0.62, [(-4, 25), (-2, 60), (0, 92), (0, 118), (2, 138)]),
 )
 
+WATCH = pose(   # sitting with the head raised, watching something above it: out of the window
+    y=-0.25, z=-0.05,
+    root=(-0.62, 0, 0), chest=(-0.1, 0, 0), neck=(0.05, 0, 0), head=(-0.35, 0, 0),
+    flU=(0.72, 0, 0), frU=(0.72, 0, 0), flL=(-0.06, 0, 0), frL=(-0.06, 0, 0),
+    hlU=(-0.95, 0, -0.14), hrU=(-0.95, 0, 0.14), hlL=(1.5, 0, 0), hrL=(1.5, 0, 0),
+    earL=(-0.15, 0, 0), earR=(-0.15, 0, 0),
+    tail=(-0.62, [(-4, 25), (-2, 60), (0, 92), (0, 118), (2, 138)]),
+)
+
 SCRATCH = pose(   # up on its hind legs, front paws on a post in front of it
     y=0.12, z=-0.08,
     root=(-1.1, 0, 0), hips=(0.15, 0, 0), chest=(-0.1, 0, 0), neck=(1.0, 0, 0),
@@ -281,7 +290,7 @@ def jump(t):
 # (the game restarts it when the cat takes it up, and holds the jump where it wants it)
 CLIPS = {
     'stand': STAND, 'sit': SIT, 'lie': LIE, 'eat': EAT, 'bow': BOW, 'angry': ANGRY,
-    'sleep': SLEEP,
+    'sleep': SLEEP, 'watch': WATCH,
     'walk': (18, walk), 'run': (12, run), 'groom': (36, groom), 'beg': (60, beg), 'scratch': (16, scratch),
     'stretch': (81, stretch, 't'), 'jump': (18, jump, 't'),
 }

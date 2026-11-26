@@ -25,6 +25,10 @@ export interface Situation {
   sinceWake: number;
   /** The player is back after a long absence and has not been greeted yet. */
   greetDue: boolean;
+  /** ms since the cat last ate (a feed or its own visit to the bowl); Infinity if not lately. */
+  sinceMeal: number;
+  /** ms since it last used the litter box; Infinity if not lately. */
+  sinceLitter: number;
 }
 
 /** What the brain remembers between decisions. */
@@ -48,6 +52,13 @@ export function available(id: ActivityId, s: Situation): boolean {
     case 'sunnap': return s.sunny && !!s.slots.window && s.stats.rest >= BRAIN.sunnapMinRest;
     case 'eat': return !!s.slots.bowl && s.bowl > BRAIN.bowlEmpty && s.stats.satiety < ACTIVITIES.eat.need!.full;
     case 'sleep': return !!s.slots.bed;
+    case 'groom': return true;
+    case 'window': return !!s.slots.window;
+    case 'scratch': return !!s.slots.tree;
+    case 'solo-play': return !!s.slots.toys && s.lightsOn && s.stats.rest >= BRAIN.playMinRest;
+    case 'beg': return !!s.slots.bowl && s.bowl <= BRAIN.bowlEmpty && s.stats.satiety < ACTIVITIES.beg.need!.full;
+    case 'litter': return !!s.slots.litter && s.sinceMeal >= BRAIN.litterAfterMeal[0] && s.sinceMeal <= BRAIN.litterAfterMeal[1];
+    case 'zoomies': return s.lightsOn && s.stats.rest >= BRAIN.zoomiesMinRest;
   }
 }
 
@@ -73,6 +84,7 @@ export function baseScore(id: ActivityId, s: Situation, mem: Memory, now: number
   let v = def.base * needPull(def, s.stats) * def.tod[s.tod] * novelty(id, mem, now);
   if (id === mem.current && now - mem.startedAt < def.ms[0]) v *= BRAIN.sticky;
   if (id === 'sleep' && !s.lightsOn) v *= BRAIN.darkSleep;
+  if (id === 'groom' && (s.sinceMeal < BRAIN.groomAfter.mealMs || s.sinceLitter < BRAIN.groomAfter.litterMs)) v *= BRAIN.groomAfter.boost;
   return v;
 }
 

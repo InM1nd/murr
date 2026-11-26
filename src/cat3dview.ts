@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import type { ActLook } from './cat/activity';
 import { Cat3D, type PoseName } from './cat3d';
-import { bowlFromModel, makeBed, makeBowl, makeLamp, makeLitter, makePicture, makePlant, makeRug, makeShelf, type Bowl, type Lamp, type Litter } from './props3d';
+import { bowlFromModel, makeBed, makeBowl, makeLamp, makeLitter, makePicture, makePlant, makePost, makeRug, makeShelf, makeToys, type Bowl, type Lamp, type Litter } from './props3d';
 import { findPath, pathLength, type Obstacle, type Pt } from './scene/nav';
 import { QualityGovernor, TIERS, type QualitySetting, type Tier } from './scene/quality';
 import { propModel } from './scene/props';
@@ -85,6 +85,10 @@ export class Cat3DView {
   /** The way the cat last walked, for poses that keep it. */
   private walkYaw = REST_YAW;
   private running = false;
+  private hurry = false;
+  /** When the next hop comes while the activity asks for hops (playing with a toy), s of the frame clock. */
+  private nextHop = 0;
+  private clock = 0;
   /** ?debug: the path drawn on the floor. */
   private pathLine: THREE.Line | null = null;
   private lift = 0;
@@ -209,6 +213,8 @@ export class Cat3DView {
     if (slots.litter) put('litter', (this.litter = makeLitter()).group, 0.9);
     if (slots.lamp) put('lamp', (this.lamp = makeLamp()).group);
     if (slots.plant) put('plant', makePlant());
+    if (slots.tree) put('tree', makePost());
+    if (slots.toys) put('toys', makeToys());
     if (slots.shelf) put('shelf', makeShelf());
     if (slots.picture) put('picture', makePicture());
     this.obstacles = obstaclesOf(slots);
@@ -246,8 +252,9 @@ export class Cat3DView {
   setMood(mood: Mood) { this.mood = mood; }
 
   // ---------- the body the cat's activities drive (Body in src/cat/activity.ts) ----------
-  /** Where the cat should be; it walks there on its own, round the furniture. */
-  goTo(p: Pt) {
+  /** Where the cat should be; it walks there on its own, round the furniture (`hurry`: runs all the way). */
+  goTo(p: Pt, hurry = false) {
+    this.hurry = hurry;
     if (this.placed && Math.hypot(p.x - this.target.x, p.z - this.target.z) < 1e-3) return;
     this.target = { x: p.x, z: p.z };
     this.path = this.placed ? findPath({ x: this.pos.x, z: this.pos.z }, this.target, this.obstacles, WALKABLE) : [];
@@ -317,7 +324,7 @@ export class Cat3DView {
     // walk the path, one leg at a time
     if (!this.placed) { this.pos.set(this.target.x, 0, this.target.z); this.placed = true; }
     const ahead = this.path.length ? pathLength({ x: this.pos.x, z: this.pos.z }, this.path) : 0;
-    this.running = cat.hasClips && (this.running ? ahead > RUN_UNTIL : ahead > RUN_FROM);
+    this.running = cat.hasClips && (this.hurry || (this.running ? ahead > RUN_UNTIL : ahead > RUN_FROM));
     let dx = 0, dz = 0, left = (this.running ? RUN_SPEED : WALK_SPEED) * dt;
     while (this.path.length && left > 0) {
       dx = this.path[0].x - this.pos.x; dz = this.path[0].z - this.pos.z;
@@ -351,6 +358,9 @@ export class Cat3DView {
     cat.shiver = look.shiver ?? 0;
     const [lx, ly] = this.lookN;
     cat.look(walking ? 0 : lx, walking ? 0 : ly + (look.lookY ?? 0));
+    // playing with a toy: a hop now and then where it stands
+    this.clock += dt;
+    if (act?.hops && !walking && this.clock > this.nextHop) { cat.hop(0); this.nextHop = this.clock + 1.2 + Math.random() * 1.6; }
     cat.update(dt);
     this.bowl?.update(dt);
     this.catBlob.position.set(this.pos.x, 0.02, this.pos.z);

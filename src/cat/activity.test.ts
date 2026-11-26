@@ -14,9 +14,9 @@ const SPEED = 2;          // cat units per second, as in the game
 
 function fakeBody(start: Pt = { x: 0, z: 0 }) {
   const b = {
-    at: { ...start }, goal: { ...start }, look: null as ActLook | null, walked: 0,
+    at: { ...start }, goal: { ...start }, look: null as ActLook | null, walked: 0, hurried: 0,
     get walking() { return Math.hypot(b.goal.x - b.at.x, b.goal.z - b.at.z) > 1e-6; },
-    goTo(p: Pt) { b.goal = { ...p }; },
+    goTo(p: Pt, hurry = false) { b.goal = { ...p }; if (hurry) b.hurried++; },
     place(p: Pt) { b.at = { ...p }; b.goal = { ...p }; },
     act(l: ActLook | null) { b.look = l; },
     step(ms: number) {
@@ -45,7 +45,7 @@ function fakeHost(over: Partial<Care> = {}, stats: Partial<Care['stats']> = {}) 
 
 const world = (h: ReturnType<typeof fakeHost>, over: Partial<World> = {}): World => ({
   stats: h.s.care.stats, asleep: h.s.care.asleep, lightsOn: h.s.care.lightsOn, bowl: h.s.care.bowl,
-  tod: 'day', sunny: true, slots: h.s.room.slots, ...over,
+  tod: 'day', sunny: true, slots: h.s.room.slots, eating: false, ...over,
 });
 
 /** Runs the life for `ms`; returns the activities in the order they were taken up. */
@@ -63,12 +63,12 @@ function live(life: ReturnType<typeof createLife>, h: ReturnType<typeof fakeHost
 }
 
 describe('the cat on its own', () => {
-  it('in five untouched minutes by day it goes through at least four activities and never gets stuck', () => {
+  it('in five untouched minutes by day it goes through at least six activities and never gets stuck', () => {
     for (const seed of [1, 2, 3, 4, 5]) {
       const life = createLife(seeded(seed)), h = fakeHost(), b = fakeBody();
       const seen = live(life, h, b, 5 * 60_000);
       const kinds = new Set(seen.map((s) => s.id));
-      expect(kinds.size, `seed ${seed}: ${seen.map((s) => s.id).join(' ')}`).toBeGreaterThanOrEqual(4);
+      expect(kinds.size, `seed ${seed}: ${seen.map((s) => s.id).join(' ')}`).toBeGreaterThanOrEqual(6);
       // never stuck: something new is taken up at least every 100 s (the longest activity is a 90 s nap)
       const gaps = seen.map((s, i) => (i ? s.at - seen[i - 1].at : s.at));
       expect(Math.max(...gaps, 5 * 60_000 - seen[seen.length - 1].at)).toBeLessThan(100_000);
@@ -133,11 +133,48 @@ describe('the cat on its own', () => {
     expect(h.given).toContainEqual({ mood: 3 });
   });
 
-  it('back hungry, it waits by the bowl', () => {
+  it('back hungry to an empty bowl, it sits by it and begs', () => {
     const life = createLife(seeded(7)), h = fakeHost({}, { satiety: 10 }), b = fakeBody();
     life.begin(world(h), 5, 0, b, h);
     expect(Math.hypot(b.at.x + 0.73, b.at.z + 0.42)).toBeLessThan(0.01);
-    expect(life.state().id).toBe('sit');
+    expect(life.state().id).toBe('beg');
+  });
+
+  it('a hungry cat walks to an empty bowl and begs there until it is fed', () => {
+    const life = createLife(seeded(14)), h = fakeHost({}, { satiety: 15 }), b = fakeBody();
+    live(life, h, b, 4000);
+    expect(life.state().id).toBe('beg');
+    expect(Math.hypot(b.at.x + 0.73, b.at.z + 0.42)).toBeLessThan(0.01);
+    expect(b.look?.pose).toBe('beg');
+    h.other = true;                       // fed: the game takes the cat to eat
+    life.update(4000, world(h, { eating: true }), h, b);
+    expect(life.state().id).toBeNull();
+  });
+
+  it('a few minutes after a meal it uses the litter box, then washes', () => {
+    const life = createLife(seeded(15)), h = fakeHost({}, { satiety: 80 }), b = fakeBody();
+    for (let t = 0; t < 3000; t += STEP) { h.other = true; life.update(t, world(h, { eating: true }), h, b); }
+    h.other = false;
+    const seen = live(life, h, b, 4 * 60_000, 3000).map((s) => s.id);
+    const box = seen.indexOf('litter');
+    expect(box, seen.join(' ')).toBeGreaterThanOrEqual(0);
+    expect(seen.slice(box + 1, box + 3), seen.join(' ')).toContain('groom');
+    expect(h.given).toContainEqual({ clean: -5 });
+  });
+
+  it('zoomies are a run through several far corners', () => {
+    const life = createLife(seeded(16)), h = fakeHost({}, { fun: 95 }), b = fakeBody();
+    life.force('zoomies', 0, b, h);
+    live(life, h, b, 12_000, 0, { tod: 'eve', sunny: false });
+    expect(b.hurried).toBeGreaterThanOrEqual(3);
+    expect(b.walked).toBeGreaterThan(6);
+  });
+
+  it('with a post and toys in the room it scratches and plays, standing beside them', () => {
+    const life = createLife(seeded(17)), h = fakeHost({}, { fun: 10 }), b = fakeBody();
+    Object.assign(h.s.room.slots, { tree: 'tree-post', toys: 'toys-basket' });
+    const seen = live(life, h, b, 60_000).map((s) => s.id);
+    expect(seen.some((id) => id === 'scratch' || id === 'solo-play'), seen.join(' ')).toBe(true);
   });
 
   it('a stat turning critical cuts a long nap short for the activity that treats it', () => {

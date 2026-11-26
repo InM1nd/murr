@@ -10,7 +10,7 @@ import { ACTIVITIES, BRAIN, PHASE, type ActivityId } from '../data/activities';
 import { MOODS } from '../data/care';
 import type { Care } from '../needs';
 import { CLEARANCE, type Pt } from '../scene/nav';
-import { obstaclesOf, SLOTS, spotAt, WALKABLE } from '../scene/slots';
+import { besideSlot, obstaclesOf, SLOTS, spotAt, WALKABLE } from '../scene/slots';
 import type { StatKey } from '../save/schema';
 import { decide, freshMemory, type Choice, type Situation } from './brain';
 import type { PoseName } from './poses';
@@ -23,12 +23,14 @@ export interface ActLook {
   closed?: number;
   happy?: number;
   tail?: number;
+  /** Hop now and then where it stands (playing with a toy). */
+  hops?: boolean;
 }
 
 /** The cat's body as the activities see it (Cat3DView implements it). */
 export interface Body {
-  /** Walk there, round the furniture. */
-  goTo(p: Pt): void;
+  /** Walk there, round the furniture; `hurry`: run all the way. */
+  goTo(p: Pt, hurry?: boolean): void;
   /** Be there at once (before anyone sees the cat). */
   place(p: Pt): void;
   readonly walking: boolean;
@@ -47,8 +49,14 @@ export interface Host {
   give(gives: Partial<Record<StatKey, number>>): void;
 }
 
-/** What the brain needs to know that the activities cannot tell by themselves. */
-export type World = Omit<Situation, 'sinceWake' | 'greetDue'>;
+/**
+ * What the brain needs to know that the activities cannot tell by themselves; the activities
+ * add what they remember (when the cat woke, ate, used the box, whether a greeting is owed).
+ */
+export type World = Omit<Situation, 'sinceWake' | 'greetDue' | 'sinceMeal' | 'sinceLitter'> & {
+  /** The game has the cat eating (after a feed). */
+  eating: boolean;
+};
 
 export type Phase = 'go' | 'enter' | 'loop' | 'exit';
 
@@ -60,7 +68,20 @@ const LOOKS: Record<ActivityId, ActLook> = {
   eat: { pose: 'eat', yaw: SLOTS.bowl, happy: 1 },
   sleep: { pose: 'stand', yaw: 'keep' },
   greet: { pose: 'sit', yaw: 0, happy: 1, tail: 0.9 },
+  groom: { pose: 'groom', yaw: 0.35 },
+  window: { pose: 'watch', yaw: Math.PI, tail: 0.35 },          // its back to the room, the tail swaying
+  scratch: { pose: 'scratch', yaw: SLOTS.tree },
+  'solo-play': { pose: 'bow', yaw: SLOTS.toys, tail: 0.8, hops: true },
+  beg: { pose: 'beg', yaw: 0, tail: 0.5 },                       // facing the player
+  litter: { pose: 'sit', yaw: 0.4, tail: 0.1 },
+  zoomies: { pose: 'stand', yaw: 'keep' },
 };
+
+/** Does this activity treat a lack of `stat`? (Zoomies need fun the other way round: they treat nothing.) */
+function treats(id: ActivityId, stat: StatKey): boolean {
+  const n = ACTIVITIES[id].need;
+  return !!n && n.stat === stat && n.full > n.empty;
+}
 const WALK: ActLook = { pose: 'stand', yaw: 'keep' };
 
 export interface LifeState {
@@ -76,17 +97,21 @@ export function createLife(rnd: () => number) {
   const mem = freshMemory();
   let phase: Phase | null = null, phaseUntil = 0, endAt = 0, loopFrom = 0, nextDecide = 0, lastNow = 0;
   let target: Pt | null = null, queued: ActivityId | null = null, scores: Choice['scores'] = [];
-  let lastWake = -Infinity, wasAsleep = false, greetDue = false;
+  let lastWake = -Infinity, lastMeal = -Infinity, lastLitter = -Infinity, wasAsleep = false, greetDue = false;
+  /** The far corners still ahead in a zoomies dash. */
+  let legs: Pt[] = [];
 
   const between = ([a, b]: [number, number]) => a + rnd() * (b - a);
-  const situation = (w: World, now: number): Situation => ({ ...w, sinceWake: now - lastWake, greetDue });
+  const situation = (w: World, now: number): Situation => ({
+    ...w, sinceWake: now - lastWake, greetDue, sinceMeal: now - lastMeal, sinceLitter: now - lastLitter,
+  });
 
-  /** A random spot of the floor away from the furniture and not right where the cat stands. */
-  function wanderPoint(from: Pt, slots: Host['s']['room']['slots']): Pt {
+  /** A random spot of the floor away from the furniture and at least `far` from where the cat stands. */
+  function wanderPoint(from: Pt, slots: Host['s']['room']['slots'], far = 1.2): Pt {
     const obs = obstaclesOf(slots), pad = 0.4;
     for (let i = 0; i < 24; i++) {
       const p = { x: WALKABLE.x0 + pad + rnd() * (WALKABLE.x1 - WALKABLE.x0 - 2 * pad), z: WALKABLE.z0 + pad + rnd() * (WALKABLE.z1 - WALKABLE.z0 - 2 * pad) };
-      if (Math.hypot(p.x - from.x, p.z - from.z) < 1.2) continue;
+      if (Math.hypot(p.x - from.x, p.z - from.z) < far) continue;
       if (obs.some((o) => Math.hypot(p.x - o.x, p.z - o.z) < o.r + CLEARANCE + 0.1)) continue;
       return p;
     }
@@ -100,6 +125,18 @@ export function createLife(rnd: () => number) {
       case 'eat': return spotAt('bowl');
       case 'sleep': return spotAt('bed');
       case 'greet': return spotAt('front');
+      case 'window': return spotAt('window');
+      case 'scratch': return besideSlot('tree');
+      case 'solo-play': return besideSlot('toys');
+      case 'beg': return spotAt('bowl');
+      case 'litter': return spotAt('litter');
+      case 'zoomies': {
+        // a run of far corners, each well away from the last
+        legs = [];
+        let from = body.at;
+        for (let k = 0; k < BRAIN.zoomiesLegs; k++) legs.push((from = wanderPoint(from, host.s.room.slots, 2.2)));
+        return legs.shift()!;
+      }
       default: return body.at;
     }
   }
@@ -108,7 +145,7 @@ export function createLife(rnd: () => number) {
     mem.current = id; mem.startedAt = now;
     endAt = between(ACTIVITIES[id].ms);       // a length for now; turned into a time once it starts
     target = placeFor(id, body, host);
-    body.goTo(target);
+    body.goTo(target, id === 'zoomies');
     body.act(WALK);
     phase = 'go';
     nextDecide = now + between(BRAIN.decideMs);
@@ -123,7 +160,9 @@ export function createLife(rnd: () => number) {
     // a nap, however short, ends in waking up (and a stretch); the greeting is owed until it is done
     if (id === 'sunnap' && (phase === 'enter' || phase === 'loop')) lastWake = now;
     if (id === 'greet') greetDue = false;
-    mem.current = null; phase = null; target = null;
+    // a visit to the box counts once the cat has sat down in it (then it washes, and does not go back at once)
+    if (id === 'litter' && (phase === 'enter' || phase === 'loop')) lastLitter = now;
+    mem.current = null; phase = null; target = null; legs = [];
   }
 
   function choose(w: World, now: number, body: Body, host: Host) {
@@ -147,9 +186,9 @@ export function createLife(rnd: () => number) {
     const id = mem.current;
     if (!id) return false;
     const low = (Object.keys(w.stats) as StatKey[]).filter((k) => w.stats[k] < BRAIN.critical);
-    if (!low.length || low.includes(ACTIVITIES[id].need?.stat as StatKey)) return false;
+    if (!low.length || low.some((k) => treats(id, k))) return false;
     const c = decide(situation(w, now), mem, now, () => 0.5);
-    return !!c && c.id !== id && low.includes(ACTIVITIES[c.id].need?.stat as StatKey);
+    return !!c && c.id !== id && low.some((k) => treats(c.id, k));
   }
 
   return {
@@ -161,13 +200,18 @@ export function createLife(rnd: () => number) {
     begin(w: World, awayHours: number, now: number, body: Body, host: Host) {
       wasAsleep = w.asleep;
       if (w.asleep) return;
-      if (w.stats.satiety < MOODS.hungryBelow) { body.place(spotAt('bowl')); start('sit', now, body, host); return; }
+      if (w.stats.satiety < MOODS.hungryBelow) {
+        body.place(spotAt('bowl'));
+        start(w.bowl <= BRAIN.bowlEmpty ? 'beg' : 'eat', now, body, host);
+        return;
+      }
       if (awayHours >= BRAIN.greetAfterHours) { greetDue = true; body.place(spotAt('back')); }
     },
 
     update(now: number, w: World, host: Host, body: Body) {
       const dt = Math.max(0, now - lastNow);
       lastNow = now;
+      if (w.eating) lastMeal = now;
       if (host.busy) {
         if (mem.current) end(now, host, false);
         phase = null; queued = null; target = null;
@@ -185,7 +229,9 @@ export function createLife(rnd: () => number) {
         if (now >= phaseUntil) choose(w, now, body, host);
         return;
       }
-      if (id && (phase === 'go' || phase === 'loop') && (now >= nextDecide || critical(w, now))) {
+      // a new choice now and then — but not before the activity's minimum time (only a critical need cuts in sooner)
+      const settled = id !== null && now - mem.startedAt >= ACTIVITIES[id].ms[0];
+      if (id && (phase === 'go' || phase === 'loop') && ((now >= nextDecide && settled) || critical(w, now))) {
         nextDecide = now + between(BRAIN.decideMs);
         const c = decide(situation(w, now), mem, now, rnd);
         if (c) scores = c.scores;
@@ -196,6 +242,14 @@ export function createLife(rnd: () => number) {
       if (phase === 'go') {
         if (body.walking) return;
         if (id === 'sleep') { end(now, host, true); host.fallAsleep(); return; }
+        if (id === 'zoomies') {
+          // on to the next corner; the dash is the whole activity, so it ends with the last one
+          const next = legs.shift();
+          if (next) { target = next; body.goTo(next, true); return; }
+          end(now, host, true);
+          phase = 'exit'; phaseUntil = now + PHASE.exitMs;
+          return;
+        }
         phase = 'enter'; phaseUntil = now + PHASE.enterMs; loopFrom = now;
         // the length counts from here, except for a stroll, which is mostly the walk itself
         endAt = id === 'wander' ? Math.max(mem.startedAt + endAt, now + PHASE.enterMs + 800) : now + endAt;
@@ -206,6 +260,7 @@ export function createLife(rnd: () => number) {
 
       // loop
       if (id === 'eat') {
+        lastMeal = now;
         host.eatFromBowl(dt);
         if (host.s.care.bowl <= BRAIN.bowlEmpty) endAt = Math.min(endAt, now);
       }

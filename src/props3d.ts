@@ -199,6 +199,43 @@ export function makePlant(): THREE.Group {
   return shadows(group);
 }
 
+/** A scratching post (stand-in): a soft square base, a rope-wound pole, a round pad on top. */
+export function makePost(): THREE.Group {
+  const group = new THREE.Group();
+  const base = new THREE.Mesh(new RoundedBoxGeometry(1.0, 0.16, 1.0, 3, 0.06), soft(0xcfa27a, 2));
+  base.position.y = 0.08;
+  // the rope: a darker pole with lighter rings round it
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 2.0, 20), soft(0xc79a62, 4));
+  pole.position.y = 1.16;
+  group.add(base, pole);
+  const ring = new THREE.TorusGeometry(0.175, 0.025, 6, 20), rope = soft(0xe2c08e, 2);
+  for (let y = 0.3; y < 2.1; y += 0.075) {
+    const r = new THREE.Mesh(ring, rope);
+    r.rotation.x = Math.PI / 2; r.position.y = y;
+    group.add(r);
+  }
+  const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.14, 24), soft(0xcfa27a, 2));
+  pad.position.y = 2.2;
+  group.add(pad);
+  return shadows(group);
+}
+
+/** A basket of toys (stand-in): a low woven basket, a ball of yarn and a felt mouse. */
+export function makeToys(): THREE.Group {
+  const group = new THREE.Group();
+  const basket = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.32, 0.26, 20, 1, true), soft(0xb98558, 3, 0.9));
+  basket.position.y = 0.13;
+  basket.material.side = THREE.DoubleSide;
+  const bottom = new THREE.Mesh(new THREE.CircleGeometry(0.32, 20), soft(0xa77447, 2));
+  bottom.rotation.x = -Math.PI / 2; bottom.position.y = 0.02;
+  const yarn = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12), soft(0xe96b8f, 3));
+  yarn.position.set(-0.08, 0.27, 0.02);
+  const mouse = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 8), soft(0x9aa0a6, 2));
+  mouse.scale.set(1, 0.8, 1.5); mouse.position.set(0.16, 0.24, 0.08);
+  group.add(basket, bottom, yarn, mouse);
+  return shadows(group);
+}
+
 /** A wall shelf with a row of books and a little pot. Its back is at z = 0. */
 export function makeShelf(): THREE.Group {
   const group = new THREE.Group();

@@ -51,7 +51,7 @@ export const SLOTS: Record<SlotId, Slot> = {
  * (the patch itself is not drawn yet); front: near the viewer, to meet the player; back: by
  * the back wall, where a greeting walk starts.
  */
-export type Spot = 'home' | 'bowl' | 'bed' | 'play' | 'sun' | 'front' | 'back';
+export type Spot = 'home' | 'bowl' | 'bed' | 'play' | 'sun' | 'front' | 'back' | 'window' | 'litter';
 
 export function spotAt(spot: Spot): Pt {
   if (spot === 'bowl') { const s = SLOTS.bowl; return { x: s.x + s.stand!.x, z: s.z + s.stand!.z }; }
@@ -60,7 +60,15 @@ export function spotAt(spot: Spot): Pt {
   if (spot === 'sun') return { x: 0.45, z: -4.0 };
   if (spot === 'front') return { x: 0, z: 0.45 };
   if (spot === 'back') return { x: -0.3, z: -3.2 };
+  if (spot === 'window') return { x: 0.85, z: -4.5 };     // on the floor under the window, looking up and out
+  if (spot === 'litter') return SLOTS.litter;
   return { x: 0, z: 0 };
+}
+
+/** Where the cat stands to use a thing on the floor: just outside it, on the side towards the middle of the room. */
+export function besideSlot(id: SlotId): Pt {
+  const s = SLOTS[id], d = Math.hypot(s.x, s.z) || 1, gap = s.r + 0.35;
+  return { x: s.x - (s.x / d) * gap, z: s.z - (s.z / d) * gap };
 }
 
 /** Footprints of everything standing in the room, given what the save has in each slot. */

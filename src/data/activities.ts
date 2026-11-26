@@ -4,7 +4,9 @@
 
 import type { StatKey } from '../save/schema';
 
-export type ActivityId = 'sit' | 'wander' | 'stretch' | 'sunnap' | 'eat' | 'sleep' | 'greet';
+export type ActivityId =
+  | 'sit' | 'wander' | 'stretch' | 'sunnap' | 'eat' | 'sleep' | 'greet'
+  | 'groom' | 'window' | 'scratch' | 'solo-play' | 'beg' | 'litter' | 'zoomies';
 export type DayPart = 'day' | 'eve' | 'night';
 
 export interface ActivityDef {
@@ -13,6 +15,8 @@ export interface ActivityDef {
   /**
    * The stat whose lack pulls the cat towards it: the pull is NEED.min at `full` and above,
    * NEED.max at `empty` and below, in a straight line between. Without one, the pull is 1.
+   * With `empty` above `full` it works the other way round: the higher the stat, the stronger
+   * the pull (zoomies come from too much energy for play).
    */
   need?: { stat: StatKey; full: number; empty: number };
   /** Multiplier by part of the day. */
@@ -41,6 +45,29 @@ export const ACTIVITIES: Record<ActivityId, ActivityDef> = {
   sleep: { base: 0.6, need: { stat: 'rest', full: 60, empty: 15 }, tod: { day: 0.6, eve: 1, night: 3 }, ms: [0, 0], cooldownMs: 0 },
   /** Walks up to the front to meet the player who came back after a long time. */
   greet: { base: 5, tod: ALWAYS, ms: [3000, 3000], cooldownMs: 0, gives: { mood: 3 } },
+  /**
+   * Sits and licks a paw; much more likely just after eating or the litter box (BRAIN.groomAfter).
+   * The game's "clean" is the litter box, so grooming gives a little mood instead.
+   */
+  groom: { base: 0.45, tod: ALWAYS, ms: [6000, 12_000], cooldownMs: 60_000, gives: { mood: 1 } },
+  /**
+   * Sits under the window with its back to the room and watches outside. (The sill is as high
+   * as the cat: getting up onto it waits for a jump-up clip.)
+   */
+  window: { base: 0.6, need: { stat: 'mood', full: 90, empty: 40 }, tod: { day: 1, eve: 0.6, night: 0.2 }, ms: [15_000, 40_000], cooldownMs: 90_000, gives: { mood: 2 } },
+  /** Up on its hind legs at the scratching post — only with a post in the `tree` slot. */
+  scratch: { base: 1, need: { stat: 'fun', full: 80, empty: 20 }, tod: ALWAYS, ms: [4000, 7000], cooldownMs: 60_000, gives: { fun: 3, mood: 1 } },
+  /** Plays by itself with the toys — only with something in the `toys` slot. */
+  'solo-play': { base: 1.1, need: { stat: 'fun', full: 80, empty: 20 }, tod: { day: 1, eve: 1, night: 0.4 }, ms: [8000, 20_000], cooldownMs: 60_000, gives: { fun: 6, rest: -2 } },
+  /** Sits by the empty bowl and asks, until someone fills it (the feed interrupts it). */
+  beg: { base: 2.5, need: { stat: 'satiety', full: 35, empty: 10 }, tod: ALWAYS, ms: [20_000, 40_000], cooldownMs: 0 },
+  /**
+   * Uses the litter box, a few minutes after a meal (BRAIN.litterAfterMeal). The box gets a
+   * little dirtier — only a little: its cleanliness already falls by the hour (data/care.ts).
+   */
+  litter: { base: 3, tod: ALWAYS, ms: [5000, 5000], cooldownMs: 20 * 60_000, gives: { clean: -5 } },
+  /** A mad dash round the room, in the evening and when it has energy to spare. */
+  zoomies: { base: 0.6, need: { stat: 'fun', full: 40, empty: 90 }, tod: { day: 0.3, eve: 1.2, night: 0.1 }, ms: [4000, 6000], cooldownMs: 5 * 60_000, gives: { fun: 2, rest: -3 } },
 };
 
 export const BRAIN = {
@@ -64,6 +91,14 @@ export const BRAIN = {
   bowlEmpty: 0.05,
   /** An absence this long is answered by a greeting at the door. */
   greetAfterHours: 1,
+  /** Grooming pulls `boost` times harder this long after a meal or the litter box. */
+  groomAfter: { mealMs: 120_000, litterMs: 60_000, boost: 3 },
+  /** The litter box is wanted this long after a meal (from, until). */
+  litterAfterMeal: [90_000, 20 * 60_000] as [number, number],
+  /** Playing alone and zoomies need at least this much rest. */
+  playMinRest: 20, zoomiesMinRest: 40,
+  /** How many far corners a zoomies dash runs through. */
+  zoomiesLegs: 3,
 };
 
 /** The phases every activity goes through, ms: settling into the pose and getting out of it. */

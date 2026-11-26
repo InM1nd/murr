@@ -15,12 +15,14 @@ export function seeded(seed: number): () => number {
 }
 
 const FULL_ROOM = { bowl: 'bowl-basic', bed: 'bed-basic', litter: 'litter-basic', window: 'window-basic' };
+/** The starting room plus a scratching post and toys (they come from the shop). */
+const EVERYTHING = { ...FULL_ROOM, tree: 'tree-post', toys: 'toys-basket' };
 
 function sit(over: Partial<Situation> = {}, stats: Partial<Situation['stats']> = {}): Situation {
   return {
     stats: { satiety: 70, fun: 60, clean: 90, rest: 80, mood: 75, ...stats },
     asleep: false, lightsOn: true, bowl: 0, tod: 'day', sunny: true, slots: FULL_ROOM,
-    sinceWake: Infinity, greetDue: false,
+    sinceWake: Infinity, greetDue: false, sinceMeal: Infinity, sinceLitter: Infinity,
     ...over,
   };
 }
@@ -29,12 +31,13 @@ function sit(over: Partial<Situation> = {}, stats: Partial<Situation['stats']> =
 function randomSituation(rnd: () => number): Situation {
   const r = (a: number, b: number) => a + rnd() * (b - a);
   const slots: Record<string, string | null> = {};
-  for (const k of Object.keys(FULL_ROOM) as Array<keyof typeof FULL_ROOM>) slots[k] = rnd() < 0.8 ? FULL_ROOM[k] : null;
+  for (const k of Object.keys(EVERYTHING) as Array<keyof typeof EVERYTHING>) slots[k] = rnd() < 0.7 ? EVERYTHING[k] : null;
   return {
     stats: { satiety: r(0, 100), fun: r(0, 100), clean: r(0, 100), rest: r(0, 100), mood: r(0, 100) },
     asleep: rnd() < 0.15, lightsOn: rnd() < 0.7, bowl: rnd() < 0.5 ? 0 : r(0, 1),
     tod: (['day', 'eve', 'night'] as const)[Math.floor(rnd() * 3)], sunny: rnd() < 0.5, slots,
     sinceWake: rnd() < 0.3 ? r(0, 30_000) : Infinity, greetDue: rnd() < 0.1,
+    sinceMeal: rnd() < 0.5 ? r(0, 30 * 60_000) : Infinity, sinceLitter: rnd() < 0.3 ? r(0, 120_000) : Infinity,
   };
 }
 
@@ -109,7 +112,44 @@ describe('brain', () => {
     expect(early / late).toBeCloseTo(1.25);
   });
 
+  it('a hungry cat at an empty bowl begs; with food in it, it eats', () => {
+    const rnd = seeded(11);
+    expect(decide(sit({ bowl: 0 }, { satiety: 15 }), freshMemory(), 0, rnd)!.id).toBe('beg');
+    expect(available('beg', sit({ bowl: 0.5 }, { satiety: 15 }))).toBe(false);
+    expect(available('beg', sit({ bowl: 0 }, { satiety: 50 }))).toBe(false);
+  });
+
+  it('the litter box comes a few minutes after a meal, not straight after and not long after', () => {
+    expect(available('litter', sit({ sinceMeal: 30_000 }))).toBe(false);
+    expect(available('litter', sit({ sinceMeal: 5 * 60_000 }))).toBe(true);
+    expect(available('litter', sit({ sinceMeal: 40 * 60_000 }))).toBe(false);
+    expect(decide(sit({ sinceMeal: 5 * 60_000 }), freshMemory(), 0, seeded(12))!.id).toBe('litter');
+  });
+
+  it('grooming pulls harder right after a meal or the litter box', () => {
+    const mem = freshMemory();
+    const plain = baseScore('groom', sit(), mem, 0);
+    expect(baseScore('groom', sit({ sinceMeal: 30_000 }), mem, 0)).toBeCloseTo(plain * 3);
+    expect(baseScore('groom', sit({ sinceLitter: 10_000 }), mem, 0)).toBeCloseTo(plain * 3);
+  });
+
+  it('the post and the toys are used only when they stand in the room', () => {
+    expect(available('scratch', sit())).toBe(false);
+    expect(available('solo-play', sit())).toBe(false);
+    expect(available('scratch', sit({ slots: EVERYTHING }))).toBe(true);
+    expect(available('solo-play', sit({ slots: EVERYTHING }))).toBe(true);
+    expect(decide(sit({ slots: EVERYTHING }, { fun: 10 }), freshMemory(), 0, seeded(13))!.id).toMatch(/scratch|solo-play/);
+  });
+
+  it('zoomies come in the evening to a cat full of energy, never in the dark or when tired', () => {
+    const evening = sit({ tod: 'eve', sunny: false }, { fun: 95 });
+    expect(baseScore('zoomies', evening, freshMemory(), 0)).toBeGreaterThan(baseScore('zoomies', sit({}, { fun: 95 }), freshMemory(), 0));
+    expect(baseScore('zoomies', evening, freshMemory(), 0)).toBeGreaterThan(baseScore('zoomies', sit({ tod: 'eve' }, { fun: 40 }), freshMemory(), 0));
+    expect(available('zoomies', sit({ lightsOn: false }))).toBe(false);
+    expect(available('zoomies', sit({}, { rest: 30 }))).toBe(false);
+  });
+
   it('every activity is in the table and named in the list', () => {
-    expect(ACTIVITY_IDS.sort()).toEqual(['eat', 'greet', 'sit', 'sleep', 'stretch', 'sunnap', 'wander']);
+    expect(ACTIVITY_IDS.sort()).toEqual(['beg', 'eat', 'greet', 'groom', 'litter', 'sit', 'sleep', 'solo-play', 'scratch', 'stretch', 'sunnap', 'wander', 'window', 'zoomies'].sort());
   });
 });
