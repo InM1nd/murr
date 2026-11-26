@@ -46,13 +46,20 @@ export const SLOTS: Record<SlotId, Slot> = {
   window: { on: 'wall', x: 0.95, z: ROOM.back, y: 3.5, r: 0 },
 };
 
-/** Named places the game sends the cat to. */
-export type Spot = 'home' | 'bowl' | 'bed' | 'play';
+/**
+ * Named places the game sends the cat to. sun: where the window's light falls on the floor
+ * (the patch itself is not drawn yet); front: near the viewer, to meet the player; back: by
+ * the back wall, where a greeting walk starts.
+ */
+export type Spot = 'home' | 'bowl' | 'bed' | 'play' | 'sun' | 'front' | 'back';
 
 export function spotAt(spot: Spot): Pt {
   if (spot === 'bowl') { const s = SLOTS.bowl; return { x: s.x + s.stand!.x, z: s.z + s.stand!.z }; }
   if (spot === 'bed') return SLOTS.bed;
   if (spot === 'play') return { x: 0.06, z: 0.03 };
+  if (spot === 'sun') return { x: 0.45, z: -4.0 };
+  if (spot === 'front') return { x: 0, z: 0.45 };
+  if (spot === 'back') return { x: -0.3, z: -3.2 };
   return { x: 0, z: 0 };
 }
 

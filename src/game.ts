@@ -33,6 +33,8 @@ export class Game {
   overstim = 0; // petting over-stimulation, decays quickly
   lastPounce = 0;
   absentReport: string | null = null;
+  /** Game hours the app was closed before this launch (0 if not long enough to count). */
+  awayHours = 0;
   /** True on the very first launch (no save yet) — used for the intro card. */
   isNew = false;
   private listeners: Array<(ev: string) => void> = [];
@@ -77,6 +79,7 @@ export class Game {
     const now = Date.now();
     const away = simulateAway(this.s.care, (now - this.s.care.lastTick) * this.speed);
     if (away.noticed) {
+      this.awayHours = away.hours;
       this.absentReport = away.hours >= AWAY.reportHours
         ? t.toast.away(away.hours) + (away.missed.length ? ' ' + t.toast.missed(this.s.cat.name) : '')
         : null;
@@ -125,6 +128,28 @@ export class Game {
   /** Body-language warning: tail starts twitching before the cat snaps. */
   get twitchy() { return this.overstim > this.petLimit * PET.twitchAt; }
   get petLimit() { return PET.limit + this.s.care.trust * PET.limitPerTrust; }
+
+  /** The game itself drives the cat now; its own activities (src/cat/activity.ts) wait. */
+  get busy() { return this.s.care.asleep || this.activity !== null || this.playing; }
+
+  // ---------- what the cat's own activities do (src/cat/activity.ts) ----------
+  /** Lies down in its bed and sleeps, as if the lights had gone off. */
+  fallAsleep() {
+    if (this.s.care.asleep) return;
+    this.s.care.asleep = true;
+    this.activity = null;
+    this.emit('sleep');
+  }
+  /** Eats `ms` worth of what is left in the bowl: a full bowl is as filling as a feed. */
+  eatFromBowl(ms: number) {
+    const eaten = Math.min(this.s.care.bowl, ms / FEED.eatMs);
+    this.s.care.bowl -= eaten;
+    this.s.care.stats.satiety = clamp(this.s.care.stats.satiety + FEED.satiety * eaten);
+  }
+  /** What an activity gives once it has run its course. */
+  give(gives: Partial<Record<StatKey, number>>) {
+    for (const k of STAT_KEYS) if (gives[k]) this.s.care.stats[k] = clamp(this.s.care.stats[k] + gives[k]!);
+  }
 
   private act(kind: ActivityKind, ms: number) {
     this.activity = { kind, until: Date.now() + ms };

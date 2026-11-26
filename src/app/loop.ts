@@ -9,6 +9,7 @@ import { sfx } from '../sound';
 import { artUrl, catArt } from './art';
 import { rand, type Ctx } from './context';
 import type { Fx } from './fx';
+import { createCatLife } from './life';
 import { statusText } from './status';
 
 export function startLoop(ctx: Ctx, effects: Fx) {
@@ -18,6 +19,7 @@ export function startLoop(ctx: Ctx, effects: Fx) {
   let last = performance.now();
   let hudAcc = 1000;
   let glance = { until: 0, next: 3000, x: 0, y: 0 };
+  const catLife = createCatLife(ctx);
 
   function frame(now: number) {
     const dt = now - last;
@@ -26,10 +28,12 @@ export function startLoop(ctx: Ctx, effects: Fx) {
 
     const mood = game.mood;
     cat.set(mood, game.pose, game.twitchy);
-    const spotName = mood === 'sleep' ? 'bed' : mood === 'eat' ? 'bowl' : game.playing ? 'play' : 'home';
-    // the 3D cat walks across its own floor; the drawn one is moved about the stage
-    if (cat.is3D) cat.view3d!.goTo(spotName);
-    else cat.place(SPOTS[spotName].x, SPOTS[spotName].y, SPOTS[spotName].s);
+    // the 3D cat lives on its own across its floor; the drawn one is moved about the stage by mood
+    if (cat.is3D) catLife(now, mood);
+    else {
+      const spotName = mood === 'sleep' ? 'bed' : mood === 'eat' ? 'bowl' : game.playing ? 'play' : 'home';
+      cat.place(SPOTS[spotName].x, SPOTS[spotName].y, SPOTS[spotName].s);
+    }
     const clip = cat.is3D || ctx.catMode === 'svg' ? null : catArt(shared.art, mood);
     cat.setClip(clip);
     room.setArtCat(!!clip || cat.is3D);

@@ -1,10 +1,12 @@
 // The 3D world of the game: one WebGL canvas over the whole stage that holds the room
 // (scene/room3d.ts), the furniture standing in its slots (scene/slots.ts), and the cat,
 // who walks between them along paths that go round the furniture (scene/nav.ts).
-// Game moods are translated into places, poses and expressions here.
+// It is the cat's body for its own activities (src/cat/activity.ts): they say where to go
+// and how to hold itself; game moods give the face, and the pose while the game drives the cat.
 // Spec: docs/specs/01-scene.md.
 
 import * as THREE from 'three';
+import type { ActLook } from './cat/activity';
 import { Cat3D, type PoseName } from './cat3d';
 import { bowlFromModel, makeBed, makeBowl, makeLamp, makeLitter, makePicture, makePlant, makeRug, makeShelf, type Bowl, type Lamp, type Litter } from './props3d';
 import { findPath, type Obstacle, type Pt } from './scene/nav';
@@ -72,9 +74,15 @@ export class Cat3DView {
   private bedLift = 0;
   private mood: Mood = 'calm';
   private pos = new THREE.Vector3();
-  private spot: Spot = 'home';
+  private target: Pt = spotAt('home');
   private path: Pt[] = [];
   private placed = false;
+  /** What the cat's own activity asks of the body (src/cat/activity.ts); null: the mood decides. */
+  private actLook: ActLook | null = null;
+  /** The way the cat last walked, for poses that keep it. */
+  private walkYaw = REST_YAW;
+  /** ?debug: the path drawn on the floor. */
+  private pathLine: THREE.Line | null = null;
   private lift = 0;
   private playYaw: number | null = null;
   private pixel = 0;
@@ -87,6 +95,7 @@ export class Cat3DView {
   private catBlob!: THREE.Mesh;
   /** Room lights are off: pupils go wide. */
   dark = false;
+  private debug = new URLSearchParams(location.search).has('debug');
   private v = new THREE.Vector3();
   private lookN: [number, number] = [0, 0];
 
@@ -231,11 +240,36 @@ export class Cat3DView {
   }
 
   setMood(mood: Mood) { this.mood = mood; }
+
+  // ---------- the body the cat's activities drive (Body in src/cat/activity.ts) ----------
   /** Where the cat should be; it walks there on its own, round the furniture. */
-  goTo(spot: Spot) {
-    if (spot === this.spot && this.placed) return;
-    this.spot = spot;
-    this.path = this.placed ? findPath({ x: this.pos.x, z: this.pos.z }, spotAt(spot), this.obstacles, WALKABLE) : [];
+  goTo(p: Pt) {
+    if (this.placed && Math.hypot(p.x - this.target.x, p.z - this.target.z) < 1e-3) return;
+    this.target = { x: p.x, z: p.z };
+    this.path = this.placed ? findPath({ x: this.pos.x, z: this.pos.z }, this.target, this.obstacles, WALKABLE) : [];
+    this.drawPath();
+  }
+  /** Be there at once, without walking. */
+  place(p: Pt) {
+    this.target = { x: p.x, z: p.z };
+    this.pos.set(p.x, 0, p.z);
+    this.path = [];
+    this.placed = true;
+    this.drawPath();
+  }
+  /** Stop where it is. */
+  stop() { this.goTo(this.at); }
+  get walking() { return this.path.length > 0; }
+  get at(): Pt { return { x: this.pos.x, z: this.pos.z }; }
+  act(look: ActLook | null) { this.actLook = look; }
+
+  /** ?debug: show the path the cat is walking as a line on the floor. */
+  private drawPath() {
+    if (!this.debug || !this.ready) return;
+    if (this.pathLine) { this.scene.remove(this.pathLine); this.pathLine.geometry.dispose(); }
+    const pts = [this.pos.clone().setY(0.04), ...this.path.map((p) => new THREE.Vector3(p.x, 0.04, p.z))];
+    this.pathLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x2a7fff }));
+    this.scene.add(this.pathLine);
   }
   /** nx, ny in -1..1 relative to the cat (viewer's right / down are positive). */
   look(nx: number, ny: number) { this.lookN = [nx, ny]; }
@@ -270,10 +304,14 @@ export class Cat3DView {
     if (!this.ready) return;
     const moved = this.quality.frame(dt * 1000);
     if (moved) this.applyTier(moved);
-    const cat = this.cat, look = LOOKS[this.mood];
+    const cat = this.cat, act = this.actLook;
+    // the mood gives the face; the cat's own activity, when it has one, gives the pose and the turn
+    const look: MoodLook = act ? { ...LOOKS[this.mood], pose: act.pose, tail: act.tail ?? LOOKS[this.mood].tail } : LOOKS[this.mood];
+    if (act?.closed !== undefined) look.closed = act.closed;
+    if (act?.happy !== undefined) look.happy = act.happy;
 
     // walk the path, one leg at a time
-    if (!this.placed) { const at = spotAt(this.spot); this.pos.set(at.x, 0, at.z); this.placed = true; }
+    if (!this.placed) { this.pos.set(this.target.x, 0, this.target.z); this.placed = true; }
     let dx = 0, dz = 0, left = WALK_SPEED * dt;
     while (this.path.length && left > 0) {
       dx = this.path[0].x - this.pos.x; dz = this.path[0].z - this.pos.z;
@@ -282,12 +320,17 @@ export class Cat3DView {
       else { this.pos.x += (dx / d) * left; this.pos.z += (dz / d) * left; left = 0; }
     }
     const walking = this.path.length > 0;
-    const inBed = !walking && this.spot === 'bed';
+    if (this.debug && !walking && this.pathLine) { this.scene.remove(this.pathLine); this.pathLine = null; }
+    const inBed = !walking && Math.hypot(this.pos.x - SLOTS.bed.x, this.pos.z - SLOTS.bed.z) < 0.3;
     this.lift += ((inBed ? this.bedLift : 0) - this.lift) * (1 - Math.exp(-dt * 8));
     cat.group.position.set(this.pos.x, this.lift, this.pos.z);
 
     let yaw = look.yaw ?? REST_YAW;
-    if (walking) yaw = Math.atan2(dx, dz);
+    const turn = act?.yaw;
+    if (walking) yaw = this.walkYaw = Math.atan2(dx, dz);
+    else if (turn === 'keep') yaw = this.walkYaw;
+    else if (typeof turn === 'number') yaw = turn;
+    else if (turn) yaw = Math.atan2(turn.x - this.pos.x, turn.z - this.pos.z);
     else if (this.mood === 'eat') yaw = Math.atan2(SLOTS.bowl.x - this.pos.x, SLOTS.bowl.z - this.pos.z);
     else if (this.mood === 'play' && this.playYaw !== null) yaw = this.playYaw;
     cat.setWalking(walking);
