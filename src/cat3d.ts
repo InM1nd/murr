@@ -22,7 +22,8 @@ interface CatInfo {
   height: number;
   /** where the front and hind paws stand and where the rump ends, along z */
   body: { zf: number; zh: number; zButt: number };
-  tail: { root: [number, number, number]; up: number; length: number; radius: number };
+  /** join: how far along the tail (0..1) it grows out of the rump */
+  tail: { root: [number, number, number]; up: number; length: number; radius: number; join: number };
   /** how the front picture lay over the cat: the eyes are drawn at their place in it */
   front: { u: number; scale: number; v1: number; cx: number };
   face: [number, number, number];
@@ -233,19 +234,24 @@ export class Cat3D {
       cur = next;
     }
     norm(cur);
-    // the tail's skin follows its own bones, two neighbours sharing every joint so it bends as a curve
+    // the tail's skin follows its own bones, two neighbours sharing every joint so it bends as a curve;
+    // the tail grows out of the rump as one surface, so just past the join it hands over from the hips gradually
     {
       const kTail = Array.from({ length: TAIL_SEG }, (_, k) => vol.findIndex((d) => d.name === `tail${k + 1}`));
+      const join = info.tail.join;
+      const own = new Float32Array(K);
       for (const i of roots) {
         const s = tailS[i];
         if (!(s >= 0)) continue;
-        for (let k = 0; k < K; k++) cur[i * K + k] = 0;
+        own.fill(0);
         const f = Math.min(s * TAIL_SEG, TAIL_SEG - 1e-4), b = Math.floor(f), fr = f - b;
         const prev = fr < 0.35 && b > 0 ? 0.5 * (1 - fr / 0.35) : 0;
         const next = fr > 0.65 && b < TAIL_SEG - 1 ? 0.5 * ((fr - 0.65) / 0.35) : 0;
-        cur[i * K + kTail[b]] = 1 - prev - next;
-        if (prev) cur[i * K + kTail[b - 1]] = prev;
-        if (next) cur[i * K + kTail[b + 1]] = next;
+        own[kTail[b]] = 1 - prev - next;
+        if (prev) own[kTail[b - 1]] = prev;
+        if (next) own[kTail[b + 1]] = next;
+        const t = clamp((s - (join - 0.02)) / 0.14, 0, 1), k = t * t * (3 - 2 * t);
+        for (let j = 0; j < K; j++) cur[i * K + j] = cur[i * K + j] * (1 - k) + own[j] * k;
       }
     }
     // the jaw and chin sit right above the chest, so the chest's volume claims them; hand them back to the head

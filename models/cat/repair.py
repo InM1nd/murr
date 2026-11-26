@@ -297,6 +297,16 @@ def smooth_rump(bm, m, rounds=40):
     for _ in range(rounds):
         relax(weights, 1, 0.5)
         relax(weights, 1, -0.53)
+    # Where the tucked-in middle meets the underside between the thighs it leaves a small dent
+    # with a pinch in it. Plain smoothing fills a dent (it flattens hollows as well as bumps),
+    # so a few strong rounds just there.
+    crotch = {}
+    for v in bm.verts:
+        w = ((1 - smoothstep(0.1, 0.2, abs(v.co.x))) * smoothstep(y_hind - 0.05, y_hind + 0.1, v.co.y)
+             * smoothstep(H * 0.05, H * 0.11, v.co.z) * (1 - smoothstep(H * 0.27, H * 0.34, v.co.z)))
+        if w > 0:
+            crotch[v] = w
+    relax(crotch, 45)
     return len(weights)
 
 
@@ -304,32 +314,47 @@ TAIL_UP = 0.6          # the tail is modelled pointing back and this far (radian
 
 
 def tail_frame(m):
-    """Where the tail grows from (Blender space), which way it points, how long and thick it is."""
+    """
+    Where the tail grows from (Blender space), which way it points, how long and thick it is.
+    The root is sunk well inside the rump, so the tail grows out of the body as a thick base
+    rather than sitting on it, and bends from inside, as a real tail does.
+    """
     H = m['H']
-    return {'root': Vector((0, m['y_rump'], H * 0.47)), 'along': Vector((0, math.cos(TAIL_UP), math.sin(TAIL_UP))),
-            'length': H * 0.5, 'radius': H * 0.08}
+    along = Vector((0, math.cos(TAIL_UP), math.sin(TAIL_UP)))
+    sink = H * 0.07
+    return {'root': Vector((0, m['y_rump'], H * 0.47)) - along * sink, 'along': along,
+            'length': H * 0.5 + sink, 'radius': H * 0.08}
 
 
-def add_tail(bm, m, segments=16, rings=30):
+S_CAP = 0.86          # where the tail's rounded tip begins (fraction of its length)
+
+
+def tail_radius(s, r_base):
+    """The tail's thickness along it (s = 0 at the root, 1 at the tip): a little thinner in the
+    middle, plumper towards the tip; the base widens where it meets the rump."""
+    flare = 0.12 * (1 - smoothstep(0.1, 0.35, s))
+    if s <= S_CAP:
+        return r_base * (1 + flare - 0.1 * smoothstep(0, 0.45, s) + 0.14 * smoothstep(0.55, S_CAP, s))
+    r_cap = tail_radius(S_CAP, r_base)
+    return r_cap * math.cos(math.asin(min(1.0, (s - S_CAP) / (1 - S_CAP))))
+
+
+def add_tail(bm, m, segments=32, rings=60):
     """
     A real tail, as in the drawn cat: thick and plush, a little thinner in the middle, with a
-    plump rounded tip, growing out of the top of the rump. Its root is sunk into the body, so
-    the two meet without a gap; they stay separate surfaces (the tail bends, the rump does not).
+    plump rounded tip, growing out of the top of the rump. A closed tube: its root, sunk into
+    the body, is capped, so the body and the tail can be joined into one surface (join_tail).
     """
     frame = tail_frame(m)
     root, along, length, r_base = frame['root'], frame['along'], frame['length'], frame['radius']
     up = Vector((0, -math.sin(TAIL_UP), math.cos(TAIL_UP)))
     side = Vector((1, 0, 0))
-    s_cap, cap = 0.86, 5
-    profile = []
-    for j in range(rings):
-        s = j / (rings - 1) * s_cap
-        flare = 0.3 * (1 - smoothstep(0.05, 0.3, s))      # the base widens where it meets the rump, so it does not look stuck on
-        profile.append((s, r_base * (1 + flare - 0.1 * smoothstep(0, 0.45, s) + 0.14 * smoothstep(0.55, s_cap, s))))
+    cap = 5
+    profile = [(j / (rings - 1) * S_CAP, tail_radius(j / (rings - 1) * S_CAP, r_base)) for j in range(rings)]
     r_cap = profile[-1][1]
     for k in range(1, cap + 1):
         a = k / (cap + 1) * math.pi / 2
-        profile.append((s_cap + (1 - s_cap) * math.sin(a), r_cap * math.cos(a)))
+        profile.append((S_CAP + (1 - S_CAP) * math.sin(a), r_cap * math.cos(a)))
     layer = bm.verts.layers.float.new('tail')        # 0 on the body, 1 + distance along the tail on the tail
     loops = []
     for s, r in profile:
@@ -348,5 +373,66 @@ def add_tail(bm, m, segments=16, rings=30):
             bm.faces.new((a[k], a[k2], b[k2], b[k]))
     for k in range(segments):
         bm.faces.new((loops[-1][k], loops[-1][(k + 1) % segments], tip))
-    bmesh.ops.recalc_face_normals(bm, faces=[f for f in bm.faces if any(v[layer] > 0 for v in f.verts)])
-    return len(profile) * segments + 1
+    base = bm.verts.new(root)
+    base[layer] = 1
+    for k in range(segments):
+        bm.faces.new((loops[0][(k + 1) % segments], loops[0][k], base))
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    return len(profile) * segments + 2
+
+
+def join_tail(ob, m):
+    """
+    Grow the tail out of the rump: the tube and the body joined into one surface (a boolean
+    union), instead of a tube stuck into the rump with a hard line where the two cross.
+    The caller makes `ob` the active object.
+    """
+    import bpy
+    me = bpy.data.meshes.new('tail')
+    bm = bmesh.new()
+    add_tail(bm, m)
+    bm.to_mesh(me)
+    bm.free()
+    tail = bpy.data.objects.new('tail', me)
+    bpy.context.scene.collection.objects.link(tail)
+    mod = ob.modifiers.new('tail', 'BOOLEAN')
+    mod.operation = 'UNION'
+    mod.solver = 'EXACT'
+    mod.object = tail
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    bpy.data.objects.remove(tail)
+    bpy.data.meshes.remove(me)
+
+
+def shape_tail_root(bm, m, reach=0.14, rounds=30):
+    """
+    After the join: mark which points are tail (the layer `tail`: 1 + distance along it, 0 on the
+    body) and round off the crease where the tail meets the rump into a soft fillet, as fur
+    would fill it. Returns how far along the tail the join lies (the game blends the skin there).
+    """
+    frame = tail_frame(m)
+    root, along, length, r_base = frame['root'], frame['along'], frame['length'], frame['radius']
+    if 'tail' in bm.verts.layers.float:
+        bm.verts.layers.float.remove(bm.verts.layers.float['tail'])
+    layer = bm.verts.layers.float.new('tail')
+    on_tail = set()
+    for v in bm.verts:
+        off = v.co - root
+        s = off.dot(along) / length
+        if 0 < s <= 1.001 and (off - along * (s * length)).length < tail_radius(min(s, 1.0), r_base) * 1.03 + 0.003:
+            v[layer] = 1 + s
+            on_tail.add(v)
+    seam = [v for v in on_tail if any(e.other_vert(v) not in on_tail for e in v.link_edges)]
+    join = sum(v[layer] - 1 for v in seam) / max(1, len(seam))
+    tree = KDTree(len(seam))
+    for i, v in enumerate(seam):
+        tree.insert(v.co, i)
+    tree.balance()
+    weights = {}
+    for v in bm.verts:
+        _, _, d = tree.find(v.co)
+        w = 1 - smoothstep(0.015, reach, d)
+        if w > 0:
+            weights[v] = w
+    relax(weights, rounds)
+    return join

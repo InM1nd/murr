@@ -62,7 +62,11 @@ kept = {}
 edit('landmarks', lambda bm, m: kept.update(marks=paint.landmarks(bm, m)) or kept['marks'], look=False)
 edit('stub', lambda bm, m: f'{repair.remove_stub(bm, m)} points relaxed into the rump')
 edit('rump', lambda bm, m: f'{repair.smooth_rump(bm, m)} points of the back end smoothed')
-edit('tail', lambda bm, m: kept.update(tail=m) or f'{repair.add_tail(bm, m)} points of new tail')
+edit('tail measure', lambda bm, m: kept.update(tail=m) or 'measured', look=False)
+common.only(cat)
+repair.join_tail(cat, kept['tail'])
+edit('tail', lambda bm, m: kept.update(join=repair.shape_tail_root(bm, kept['tail'])) or f'tail grown out of the rump, join at {kept["join"]:.2f} of its length')
+cat['tail_join'] = kept['join']
 
 tris = sum(len(p.vertices) - 2 for p in cat.data.polygons)
 size = [max(v.co[i] for v in cat.data.vertices) - min(v.co[i] for v in cat.data.vertices) for i in range(3)]
@@ -93,7 +97,7 @@ if 'who' in args:
 GAME = os.path.join(common.ROOT, 'public', 'models')
 paint.export(cat, os.path.join(GAME, 'cat.glb'))
 with open(os.path.join(GAME, 'cat.json'), 'w') as f:
-    json.dump(paint.game_info(kept['marks'], kept['tail']), f, indent=2)
+    json.dump(paint.game_info(kept['marks'], kept['tail'], kept['join']), f, indent=2)
     f.write('\n')
 print('CAT game files: public/models/cat.glb, cat.json; atlas', atlas_png)
 print('CAT pictures in', common.SHOTS)

@@ -413,6 +413,8 @@ def paint(ob, m, marks, size=2048):
     bm.normal_update()
     tail = tail_coords(bm, m)
     on_tail = tail[:, 0] >= 0
+    if not on_tail.any():
+        raise RuntimeError('no tail points marked')
     vis = visibility(bm, on_tail)
     co = to_game(np.array([v.co for v in bm.verts], np.float32))
     nr = to_game(np.array([v.normal for v in bm.verts], np.float32))
@@ -420,9 +422,12 @@ def paint(ob, m, marks, size=2048):
     bm.free()
 
     # the colour each point would get, and the fill for what the pictures do not see
+    join = float(ob.get('tail_join', 0.0))
     col, seen, _ = pics.colour(co, nr, vis)
-    col[on_tail] = pics.tail_colour(tail[on_tail, 0], tail[on_tail, 1])
-    seen[on_tail] = 1
+    # the tail's own paint takes over from the body's just past where it grows out of the rump
+    k = sstep(join - 0.01, join + 0.1, tail[on_tail, 0])[:, None]
+    col[on_tail] = col[on_tail] * (1 - k) + pics.tail_colour(tail[on_tail, 0], tail[on_tail, 1]) * k
+    seen[on_tail] = np.maximum(seen[on_tail], k[:, 0])
     fill = spread(col, (seen > 0.15).astype(np.float32), edges)
 
     overlap = unwrap(ob)
@@ -452,7 +457,8 @@ def paint(ob, m, marks, size=2048):
     atlas = fill + (atlas - fill) * sstep(0.04, 0.2, seen)[:, None]
     t = flat(maps['tail'])
     tail_px = t[:, 2] > 0.5
-    atlas[tail_px] = pics.tail_colour(t[tail_px, 0], t[tail_px, 1] * 2 - 1)
+    k = sstep(join - 0.01, join + 0.1, t[tail_px, 0])[:, None]
+    atlas[tail_px] = atlas[tail_px] * (1 - k) + pics.tail_colour(t[tail_px, 0], t[tail_px, 1] * 2 - 1) * k
     used = flat(maps['pos']).any(axis=1)
     report = {'overlapping faces': overlap, 'atlas used': f'{used.mean():.0%}', 'hidden from a picture': f'{(vis < 0.5).mean():.1%} of point-views',
               'filled in': f'{(seen[used] < 0.04).mean():.1%} of the atlas'}
@@ -464,7 +470,7 @@ def paint(ob, m, marks, size=2048):
     return np.clip(atlas, 0, 1).reshape(size, size, 3), report, who.reshape(size, size, 3)
 
 
-def game_info(marks, tail_m):
+def game_info(marks, tail_m, join):
     """
     What the game needs besides the mesh and the atlas (public/models/cat.json, game space):
     where the tail grows, the body landmarks the skeleton is placed by, and where the eyes are.
@@ -487,7 +493,8 @@ def game_info(marks, tail_m):
     return {
         'height': r(marks['H']),
         'body': {'zf': r(marks['zf']), 'zh': r(marks['zh']), 'zButt': r(marks['zButt'])},
-        'tail': {'root': g(frame['root']), 'up': TAIL_UP, 'length': r(frame['length']), 'radius': r(frame['radius'])},
+        # join: how far along the tail it grows out of the rump (the skin blends from the hips to the tail there)
+        'tail': {'root': g(frame['root']), 'up': TAIL_UP, 'length': r(frame['length']), 'radius': r(frame['radius']), 'join': r(join)},
         'front': {'u': r(pics.F[0]), 'scale': r(pics.F[1]), 'v1': r(pics.F[2]), 'cx': r(pics.cx)},
         'face': [r(c) for c in pics.face],
         'eyes': out_eyes,
