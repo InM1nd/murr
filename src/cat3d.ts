@@ -29,6 +29,10 @@ interface CatInfo {
   eyes: Array<{ u: number; v: number; rx: number; ry: number; lids: Array<[number, number, number]> }>;
 }
 
+// the fur, in the cat's units (it is about 2 tall): how deep the coat stands off the skin, how thick one strand is
+const FUR_DEPTH = 0.032;
+const FUR_STRAND = 0.011;
+
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
@@ -124,6 +128,21 @@ export class Cat3D {
 
     // ---- paint
     const lid = (k: number) => info.eyes[k >> 2].lids[k & 3];
+    // how many atlas UV units one unit of the cat's surface takes (the atlas's islands all have
+    // the same density), so the fur strands can be given a size in the cat's own units
+    let area3 = 0, areaUV = 0;
+    {
+      const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+      const idx = geo.getIndex()!;
+      const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+      for (let f = 0; f < idx.count; f += 3) {
+        const i = idx.getX(f), j = idx.getX(f + 1), k = idx.getX(f + 2);
+        P(i, a); P(j, b); P(k, c);
+        area3 += b.sub(a).cross(c.sub(a)).length() / 2;
+        areaUV += Math.abs((uv.getX(j) - uv.getX(i)) * (uv.getY(k) - uv.getY(i)) - (uv.getX(k) - uv.getX(i)) * (uv.getY(j) - uv.getY(i))) / 2;
+      }
+    }
+    const uvPerUnit = Math.sqrt(areaUV / Math.max(area3, 1e-6));
     this.material = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG,
       uniforms: {
@@ -135,6 +154,7 @@ export class Cat3D {
         uLids: { value: new THREE.Vector4(0, 0, 0, 0) }, uGaze: { value: new THREE.Vector3(0, 0, 1) },
         uHeight: { value: H },
         uShell: { value: 0 }, uShellT: { value: 0 },
+        uFurScale: { value: 1 / (FUR_STRAND * uvPerUnit) },
         uTint: { value: new THREE.Color(1, 1, 1) },
         uDebug: { value: opts.debug ? 1 : 0 },
       },
@@ -333,7 +353,7 @@ export class Cat3D {
     for (let s = 1; s <= shells; s++) {
       const m = this.material.clone();
       // clones share textures but need their own shell uniforms
-      m.uniforms.uShell = { value: (s / shells) * H * 0.014 };
+      m.uniforms.uShell = { value: (s / shells) * FUR_DEPTH };
       m.uniforms.uShellT = { value: s / shells };
       m.transparent = true; m.depthWrite = false;
       const sm = new THREE.SkinnedMesh(geo, m);

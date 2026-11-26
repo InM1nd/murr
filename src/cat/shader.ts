@@ -14,6 +14,7 @@ varying float vAO;
 varying vec2 vUv;
 attribute float ao;
 uniform float uShell;
+uniform float uShellT;
 void main() {
   vAO = ao;
   vUv = uv;
@@ -24,7 +25,8 @@ void main() {
   #include <skinnormal_vertex>
   #include <begin_vertex>
   #include <skinning_vertex>
-  transformed += normalize(objectNormal) * uShell;
+  // fur shells stand off the skin; the outer ones also sag down and back, so tufts lean like combed fur
+  transformed += normalize(objectNormal) * uShell + vec3(0.0, -0.45, -0.3) * uShell * uShellT;
   vec4 mv = modelViewMatrix * vec4(transformed, 1.0);
   vN = normalize(normalMatrix * objectNormal);
   vView = -mv.xyz;
@@ -48,10 +50,16 @@ uniform vec4 uLids;              // (upper lid 0..1, lower lid 0..1, smile 0..1,
 uniform vec3 uGaze;              // (look x, look y, pupil size)
 uniform float uHeight;           // the cat's height
 uniform float uShellT;           // 0 = skin, 0..1 = fur shell layer
+uniform float uFurScale;         // atlas UVs → fur strands (set from the atlas's density: strands are the same size all over the cat)
 uniform vec3 uTint;
 uniform float uDebug;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 
 // One eye, drawn over the painted face so it stays crisp at any size and can move.
 // t = position in the front picture (v from the top), side = +1 / -1 (which way the nose is).
@@ -126,8 +134,13 @@ void main() {
   // the eyes, only on the face (the front picture's place reaches through the whole head)
   vec3 fq = (p - uFace.xyz) / vec3(0.46, 0.34, 1.0);
   float face = (1.0 - smoothstep(0.75, 1.0, length(fq.xy))) * smoothstep(0.0, 0.1, fq.z);
+  float nearEye = 9.0;             // distance to the nearer eye, 1 = on its outline
   if (face > 0.0) {
     vec2 tF = vec2(uFront.x + (p.x - uFront.w) * uFront.y, uFront.z - p.y * uFront.y);
+    for (int k = 0; k < 2; k++) {
+      vec2 q = (tF - uEye[k].xy) / uEye[k].w;
+      nearEye = min(nearEye, length(vec2(q.x / (uEye[k].z / uEye[k].w), q.y)));
+    }
     col = drawEye(col, tF, uEye[0], 1.0, uLid[0], uLid[1], uLid[2], uLid[3]);
     col = drawEye(col, tF, uEye[1], -1.0, uLid[4], uLid[5], uLid[6], uLid[7]);
   }
@@ -151,20 +164,29 @@ void main() {
 
   float alpha = 1.0;
   if (uShellT > 0.0) {
-    // Fur: fine opaque strands that only show near the outline, each thinner towards its
-    // tip, so the edge of the cat is broken up like wool instead of glowing.
+    // no fur over the eyes: each shell would draw them again, a little offset
+    if (nearEye < 1.35) discard;
+    // Fur, as a stack of shells. Each shell keeps the points where the fur is taller than the
+    // shell's height: near the skin almost everywhere, further out only the tips of the longest
+    // tufts, so the outline thins out softly instead of ending in a hard edge. The height is
+    // tufts (clumps a few strands across) with single strands in them, in the atlas's UVs so
+    // nothing swims or jumps where the surface turns. Edges are smoothed over one pixel, so
+    // strands far smaller than a pixel blend into a haze rather than flicker as noise.
+    vec2 sp = vUv * uFurScale;
+    vec2 ci = floor(sp), cf = fract(sp) - 0.5;
+    vec2 jit = (vec2(hash(ci + 3.1), hash(ci + 7.7)) - 0.5) * 0.5;
+    float strand = (0.55 + 0.45 * hash(ci)) * (1.0 - smoothstep(0.15, 0.5, length(cf - jit)));
+    float tuft = vnoise(sp * 0.28) * 0.75 + vnoise(sp * 0.07) * 0.25;
+    float height = tuft * 0.6 + strand * 0.55;
+    float aa = fwidth(height) + 0.03;
+    float cover = smoothstep(uShellT - aa, uShellT + aa, height);
+    // facing the camera, shells lie flat over the painted fur and would only blur it (and the
+    // eyes): fur shows where the surface turns away, as it does on a plush toy's outline
     float ndv = max(dot(N, V), 0.0);
-    float edge = 1.0 - smoothstep(0.22, 0.58, ndv);
-    vec3 an = abs(n);
-    vec2 g = (an.z > an.x && an.z > an.y) ? p.xy : (an.x > an.y ? p.zy : p.xz);
-    vec2 cp = g * 120.0;
-    vec2 ci = floor(cp), cf = fract(cp) - 0.5;
-    float h = hash(ci);
-    vec2 jit = (vec2(hash(ci + 3.1), hash(ci + 7.7)) - 0.5) * 0.4;
-    float rad = 0.4 * (1.0 - uShellT * 0.75) * step(0.15 + uShellT * 0.45, h);
-    if (edge < 0.04 || length(cf - jit) > rad) discard;
-    alpha = edge;
-    col *= 0.95 + 0.1 * h;
+    float edge = 1.0 - smoothstep(0.12, 0.6, ndv);
+    alpha = cover * edge * (1.0 - 0.45 * uShellT);
+    if (alpha < 0.03) discard;
+    col *= mix(0.8, 1.1, uShellT) * (0.94 + 0.12 * hash(ci + 5.3));   // shaded at the roots, lighter at the tips
   }
   gl_FragColor = vec4(col, alpha);
 }`;

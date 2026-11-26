@@ -61,6 +61,7 @@ kept = {}
 # the pictures are laid over the cat by where its paws and rump are, measured as the game measures the raw mesh
 edit('landmarks', lambda bm, m: kept.update(marks=paint.landmarks(bm, m)) or kept['marks'], look=False)
 edit('stub', lambda bm, m: f'{repair.remove_stub(bm, m)} points relaxed into the rump')
+edit('rump', lambda bm, m: f'{repair.smooth_rump(bm, m)} points of the back end smoothed')
 edit('tail', lambda bm, m: kept.update(tail=m) or f'{repair.add_tail(bm, m)} points of new tail')
 
 tris = sum(len(p.vertices) - 2 for p in cat.data.polygons)

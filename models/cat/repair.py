@@ -270,6 +270,36 @@ def remove_stub(bm, m):
     return len(patch)
 
 
+def smooth_rump(bm, m, rounds=40):
+    """
+    Under the tail the rump keeps a pointed lobe hanging between the hind legs (where the stub
+    hung): from behind it reads as a heart, from the side as a bump. Tuck it in, then smooth the
+    whole back end the way a sculptor's smooth brush does, but without shrinking it: each round
+    pulls the points towards their neighbours' middle and then pushes them a little back out
+    (Taubin smoothing), so lumps and points melt while the overall volume stays.
+    """
+    H, y_hind = m['H'], m['y_hind']
+    # First tuck the lobe in. Low down on the midline the rump reached 11 cm further back than
+    # the thighs beside it; a rump is the other way round: round at the top, arching in between
+    # the legs. So the lower middle moves forward, most at the bottom, not at all on the thighs.
+    for v in bm.verts:
+        if v.co.y > y_hind:
+            low = 1 - smoothstep(H * 0.2, H * 0.36, v.co.z)
+            middle = 1 - smoothstep(0.06, 0.2, abs(v.co.x))
+            behind = smoothstep(y_hind, y_hind + 0.2, v.co.y)
+            v.co.y -= 0.13 * low * middle * behind
+    weights = {}
+    for v in bm.verts:
+        w = (smoothstep(y_hind - 0.12, y_hind + 0.12, v.co.y) * smoothstep(H * 0.08, H * 0.16, v.co.z)
+             * (1 - smoothstep(H * 0.5, H * 0.6, v.co.z)))
+        if w > 0:
+            weights[v] = w
+    for _ in range(rounds):
+        relax(weights, 1, 0.5)
+        relax(weights, 1, -0.53)
+    return len(weights)
+
+
 TAIL_UP = 0.6          # the tail is modelled pointing back and this far (radians) above level, as the game expects
 
 
