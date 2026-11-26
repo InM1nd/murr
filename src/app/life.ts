@@ -24,7 +24,7 @@ const CHASE = { belowToy: 40, stopShort: 0.75, near: 1.1, retarget: 0.35 };
 export function createCatLife(ctx: Ctx) {
   const { game, cat, shared } = ctx;
   const life = createLife(Math.random);
-  let begun = false, wasBusy = false, labelAt = 0;
+  let begun = false, wasBusy = false, labelAt = 0, paused = false;
   const label = ctx.params.has('debug') ? debugLabel() : null;
 
   if (label) {
@@ -33,6 +33,8 @@ export function createCatLife(ctx: Ctx) {
         /** Take up an activity now: brain.force('sunnap'). */
         force: (id: ActivityId) => (cat.is3D ? life.force(id, performance.now(), cat.view3d!, game) : false),
         state: () => life.state(),
+        /** Stop (or restart) the cat's own choices, to pose it by hand: brain.pause(), then cat.view3d.act({ pose: 'lie' }). */
+        pause: (on = true) => { paused = on; },
       },
     });
   }
@@ -71,7 +73,7 @@ export function createCatLife(ctx: Ctx) {
       game.selfFeeding = false;          // from now on the cat walks to the bowl itself
       life.begin(world(), game.awayHours, now, body, game);
     }
-    life.update(now, world(), game, body);
+    if (!paused) life.update(now, world(), game, body);
 
     if (game.busy) {
       // the game drives the cat: to its bed, to the bowl, after the feather; stroked, tapped, held or cross, it stays put

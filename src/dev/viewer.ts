@@ -28,7 +28,7 @@ const cw = W / COLS, ch = H / ROWS;
 
 function settle(pose: PoseName, time: number) {
   cat.setPose(pose, 0.01);
-  for (let i = 0; i < 20; i++) cat.update(0.05);
+  for (let i = 0; i < 40; i++) cat.update(0.05);       // 2 s: long enough for a transition clip to land
   cat.update(time);
 }
 function cell(i: number, name: string, cam: THREE.Camera) {

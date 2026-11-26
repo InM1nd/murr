@@ -134,7 +134,7 @@ clips.reset(arm)
 GAME = os.path.join(common.ROOT, 'public', 'models')
 paint.export(cat, os.path.join(GAME, 'cat.glb'), arm)
 with open(os.path.join(GAME, 'cat.json'), 'w') as f:
-    json.dump(paint.game_info(kept['marks'], kept['tail'], kept['join']), f, indent=2)
+    json.dump({**paint.game_info(kept['marks'], kept['tail'], kept['join']), 'clips': clips.INFO}, f, indent=2)
     f.write('\n')
 print('CAT game files: public/models/cat.glb, cat.json; atlas', ATLAS)
 print('CAT pictures in', common.SHOTS)

@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 
 interface Channel { bone: THREE.Bone; kind: 'quaternion' | 'position'; at: THREE.Interpolant }
-interface Clip { duration: number; time: number; held: boolean; channels: Channel[] }
+interface Clip { duration: number; time: number; held: boolean; rate: number; channels: Channel[] }
 
 export function createClipPlayer(clips: THREE.AnimationClip[], bones: THREE.Bone[]) {
   const byName = new Map(bones.map((b) => [b.name, b]));
@@ -24,7 +24,7 @@ export function createClipPlayer(clips: THREE.AnimationClip[], bones: THREE.Bone
       const sampler = track as THREE.KeyframeTrack & { createInterpolant(): THREE.Interpolant };
       if (bone && (prop === 'quaternion' || prop === 'position')) channels.push({ bone, kind: prop, at: sampler.createInterpolant() });
     }
-    all.set(clip.name, { duration: clip.duration, time: 0, held: false, channels });
+    all.set(clip.name, { duration: clip.duration, time: 0, held: false, rate: 1, channels });
   }
   const acc = new Map<THREE.Bone, { q: THREE.Quaternion; p: THREE.Vector3; wq: number; wp: number }>();
   for (const b of bones) acc.set(b, { q: new THREE.Quaternion(), p: new THREE.Vector3(), wq: 0, wp: 0 });
@@ -33,6 +33,10 @@ export function createClipPlayer(clips: THREE.AnimationClip[], bones: THREE.Bone
   return {
     has: (name: string) => all.has(name),
     names: () => [...all.keys()],
+    /** How long a clip is (s). */
+    duration: (name: string) => all.get(name)?.duration ?? 0,
+    /** Play a running clip faster or slower (the run, matched to how fast the cat really goes). */
+    setRate(name: string, rate: number) { const c = all.get(name); if (c) c.rate = rate; },
     /** Run a clip from its start (a sequence such as the stretch should begin at the beginning). */
     restart(name: string) {
       const c = all.get(name);
@@ -58,7 +62,7 @@ export function createClipPlayer(clips: THREE.AnimationClip[], bones: THREE.Bone
       const r = lead && total > 0 ? (weights[lead.clip] ?? 0) / total : 1;
       const shaped = lead && r > 0 && r < 1;
       for (const [name, c] of all) {
-        if (!c.held && c.duration > 0) c.time = (c.time + dt) % c.duration;
+        if (!c.held && c.duration > 0) c.time = (c.time + dt * c.rate) % c.duration;
         const w = weights[name] ?? 0;
         if (w <= 0) continue;
         for (const ch of c.channels) {

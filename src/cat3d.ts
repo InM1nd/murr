@@ -15,6 +15,7 @@ import { createClipPlayer, type ClipPlayer } from './cat/clips';
 import { createLegs, type Legs } from './cat/motion/legs';
 import { delayFor } from './cat/motion/overlap';
 import { createSecondary } from './cat/motion/secondary';
+import { transitionFor } from './cat/motion/transitions';
 import { jawMask, weld } from './cat/mesh';
 import { BONES, FALLBACK, POSES, type Pose, type PoseName, type Rot } from './cat/poses';
 import { fallbackRig } from './cat/rig-fallback';
@@ -33,6 +34,8 @@ interface CatInfo {
   front: { u: number; scale: number; v1: number; cx: number };
   face: [number, number, number];
   eyes: Array<{ u: number; v: number; rx: number; ry: number; lids: Array<[number, number, number]> }>;
+  /** about the clips: the speed (units / s) the run was made for */
+  clips?: { run?: { speed: number } };
 }
 
 /** The skeleton and clips that came in cat.glb. */
@@ -41,7 +44,8 @@ interface Rigged { skeleton: THREE.Skeleton; bindMatrix: THREE.Matrix4; clips: T
 // the fur, in the cat's units (it is about 2 tall): how deep the coat stands off the skin, how thick one strand is
 const FUR_DEPTH = 0.032;
 const FUR_STRAND = 0.011;
-const POSE_NAMES = Object.keys(FALLBACK) as PoseName[];
+/** How quickly a transition clip takes over from the current pose, and its landing pose gives way to the exact one (s). */
+const TRANS_IN = 0.12, TRANS_OUT = 0.3;
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -75,7 +79,12 @@ export class Cat3D {
   private saccadeAt = 1;
   private gazeX = 0; private gazeY = 0;
   /** How much of each pose shows; they ease towards the current one and add up to one. */
-  private mix: Partial<Record<PoseName, number>> = { stand: 1 };
+  private mix: Record<string, number> = { stand: 1 };
+  /** What the mix eases towards: the pose, or the transition clip carrying the cat to it. */
+  private goal = 'stand';
+  private trans: { clip: string; t: number; dur: number; lands: PoseName } | null = null;
+  /** The speed the run clip was made for (cat.json). */
+  private runSpeed = 3.4;
   private from: Pose = {};
   private to: Pose = {};
   private blend = 1;
@@ -237,6 +246,7 @@ export class Cat3D {
     for (const [name, b] of Object.entries(this.bones)) this.rest[name] = b.getWorldPosition(new THREE.Vector3());
     if (rigged) {
       this.clips = createClipPlayer(rigged.clips, skeleton.bones);
+      this.runSpeed = info.clips?.run?.speed ?? this.runSpeed;
       this.legs = createLegs(this.group, this.bones, this.rest);
     }
 
@@ -310,12 +320,24 @@ export class Cat3D {
   // ------------------------------------------------------------------ control
   setPose(name: PoseName, seconds = 0.6) {
     if (name === this.poseName) return;
+    const from = this.poseName;
     this.from = this.current();
     this.to = POSES[FALLBACK[name]];
     this.poseName = name;
-    this.clips?.restart(name);
     this.blend = 0;
     this.blendSpeed = 1 / Math.max(0.05, seconds);
+    // sitting down, getting up, lying down…: a clip of its own (not while it walks off: the walk covers it)
+    this.trans = null;
+    const tr = this.clips && this.walkTarget === 0 ? transitionFor(from, name, (c) => this.clips!.has(c)) : null;
+    if (tr) {
+      this.trans = { clip: tr.clip, t: 0, dur: this.clips!.duration(tr.clip), lands: tr.lands };
+      this.clips!.seek(tr.clip, 0);
+      this.goal = tr.clip;
+      this.blendSpeed = 1 / TRANS_IN;
+    } else {
+      this.goal = name;
+      this.clips?.restart(name);
+    }
   }
   /** Where the head turns: -1..1 (left/right from the viewer), -1..1 (up/down). */
   look(nx: number, ny: number) { this.lookTX = clamp(nx, -1, 1); this.lookTY = clamp(ny, -1, 1); }
@@ -338,11 +360,28 @@ export class Cat3D {
     return out;
   }
 
-  /** The built skeleton's clip weights: poses easing towards the current one, under the walk and a hop. */
+  /**
+   * The built skeleton's clip weights: poses (or a transition clip) easing towards the goal,
+   * under the walk, the run and a hop. A transition plays through and, at its last frame —
+   * which is its landing pose — hands its weight over to that pose with no jump.
+   */
   private weights(dt: number, hop: number): Record<string, number> {
+    const tr = this.trans;
+    if (tr) {
+      tr.t += dt;
+      this.clips!.seek(tr.clip, tr.t / tr.dur);
+      if (tr.t >= tr.dur) {
+        this.mix[tr.lands] = (this.mix[tr.lands] ?? 0) + (this.mix[tr.clip] ?? 0);
+        delete this.mix[tr.clip];
+        this.trans = null;
+        this.goal = this.poseName;                 // the family pose → the exact one (sit → watch), if they differ
+        this.blendSpeed = 1 / TRANS_OUT;
+        this.clips!.restart(this.poseName);
+      }
+    }
     let sum = 0;
-    for (const p of POSE_NAMES) {
-      const now = this.mix[p] ?? 0, goal = p === this.poseName ? 1 : 0;
+    for (const p of new Set([...Object.keys(this.mix), this.goal])) {
+      const now = this.mix[p] ?? 0, goal = p === this.goal ? 1 : 0;
       const next = goal > now ? Math.min(goal, now + dt * this.blendSpeed) : Math.max(goal, now - dt * this.blendSpeed);
       if (next > 0) this.mix[p] = next; else delete this.mix[p];
       sum += next;
@@ -352,6 +391,8 @@ export class Cat3D {
     out.walk = w * (1 - this.run) * (1 - hop);
     out.run = w * this.run * (1 - hop);
     out.jump = hop;
+    // the run was made for one speed: played faster or slower to match the real one, its paws stay put
+    this.clips!.setRate('run', clamp(this.speed / this.runSpeed, 0.5, 1.6));
     return out;
   }
 
@@ -453,7 +494,7 @@ export class Cat3D {
     this.group.rotation.y = this.yaw;
     this.group.scale.set(sx, sy, sx);
     // standing or walking (not running or mid-hop), its paws keep to footholds on the floor
-    const onFeet = this.poseName === 'stand' && this.run < 0.5 && this.jump < 0 ? 1 : 0;
+    const onFeet = this.poseName === 'stand' && !this.trans && this.run < 0.5 && this.jump < 0 ? 1 : 0;
     this.legsW += (onFeet - this.legsW) * (1 - Math.exp(-dt * 8));
     this.legs?.update(dt, this.legsW);
   }
@@ -461,7 +502,7 @@ export class Cat3D {
   /** The built skeleton: clips by weight, then the layers' turns on top of them. */
   private poseFromClips(dt: number, hop: number, L: Record<string, Rot>, jx: number, y: number) {
     // the pose being blended in arrives part by part: body first, then chest, head, ears and tail
-    this.clips!.apply(this.weights(dt, hop), dt, { clip: this.poseName, delay: delayFor });
+    this.clips!.apply(this.weights(dt, hop), dt, this.trans ? undefined : { clip: this.goal, delay: delayFor });
     const q = new THREE.Quaternion(), eu = new THREE.Euler();
     for (const [name, r] of Object.entries(L)) {
       const b = this.bones[name];

@@ -8,6 +8,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { slimAnimations } from './glb-anim.mjs';
 import { packWeights } from './glb-weights.mjs';
 
 function findBlender() {
@@ -48,7 +49,9 @@ if (cat) {
   // the atlas goes to the game as a .webp: a quarter of the size of the PNG
   const { default: sharp } = await import('sharp');
   await sharp('.shots/cat/atlas.png').webp({ quality: 90 }).toFile('public/models/cat-atlas.webp');
-  // the skin weights as bytes rather than floats
+  // clips without the channels that only hold rest values, then the skin weights as bytes rather than floats
+  const [b0, b1] = slimAnimations('public/models/cat.glb');
+  console.log(`cat.glb clips slimmed: ${(b0 / 1024).toFixed(0)} → ${(b1 / 1024).toFixed(0)} KB`);
   const [before, after] = packWeights('public/models/cat.glb');
   console.log(`cat.glb skin weights packed: ${(before / 1024).toFixed(0)} → ${(after / 1024).toFixed(0)} KB`);
   for (const f of ['cat.glb', 'cat-atlas.webp', 'cat.json']) console.log(`${f}: ${(fs.statSync(`public/models/${f}`).size / 1024).toFixed(0)} KB`);
