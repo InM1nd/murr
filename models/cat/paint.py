@@ -51,14 +51,15 @@ def landmarks(bm, m):
             'zButt': -m['y_rump'], 'zStub': -m['y_stub'], 'x0': min(xs), 'x1': max(xs)}
 
 
-def load_picture(path):
-    """A picture as a float array, row 0 at the top, values exactly as stored (no colour management)."""
+def load_picture(path, channels=3):
+    """A picture as a float array, row 0 at the top, values exactly as stored (no colour management).
+    channels=4 keeps the alpha."""
     im = bpy.data.images.load(path)
     im.colorspace_settings.name = 'Non-Color'
     w, h = im.size
     px = np.empty(w * h * 4, np.float32)
     im.pixels.foreach_get(px)
-    return px.reshape(h, w, 4)[::-1, :, :3].copy()
+    return px.reshape(h, w, 4)[::-1, :, :channels].copy()
 
 
 def sample(img, u, v):
@@ -213,6 +214,46 @@ class Pictures:
         """The tail: the strip of the top picture that shows it, wrapped around the tube."""
         u, half, v_root, v_tip = self.tail
         return sample(self.img['top'], u + half * 0.8 * across, v_root + (v_tip - v_root) * along)
+
+
+SOLE = os.path.join(PICTURES, 'tex-sole.webp')    # optional, from the owner's paw-sole.png (scripts/sole.mjs)
+SOLE_HEIGHT = 0.04      # the flat bottom of a paw: points this close to the floor that face down
+
+
+class Soles:
+    """
+    The picture of a paw sole (pink pads on cream fur, seen from below with the toes at the
+    top) laid over the flat bottom of each paw. No reference picture sees the soles, so
+    without it they are the cream fill. The generated paws end in flat bottoms (about
+    0.28 x 0.33, measured): each one's box gets the whole picture, mirrored for the right paws.
+    """
+
+    def __init__(self, co, nr, marks):
+        self.img = load_picture(SOLE, 4)
+        flat = (co[:, 1] < SOLE_HEIGHT) & (nr[:, 1] < -0.5)
+        mid_z, mid_x = (marks['zf'] + marks['zh']) / 2, (marks['x0'] + marks['x1']) / 2
+        self.boxes = []
+        for front in (True, False):
+            for left in (True, False):
+                p = co[flat & ((co[:, 2] > mid_z) == front) & ((co[:, 0] > mid_x) == left)]
+                if len(p) < 20:
+                    raise RuntimeError(f'no flat sole under the {"front" if front else "hind"} {"left" if left else "right"} paw')
+                self.boxes.append((p[:, 0].min(), p[:, 0].max(), p[:, 2].min(), p[:, 2].max(), not left))
+
+    def over(self, col, p, n):
+        """col (N, 3) at points p with normals n, with the sole picture laid over the soles."""
+        out = col.copy()
+        for x0, x1, z0, z1, mirror in self.boxes:
+            # seen from below with the toes at the top, the cat's left is on the picture's right
+            u = (p[:, 0] - x0) / (x1 - x0)
+            u = 1 - u if mirror else u
+            v = (z1 - p[:, 2]) / (z1 - z0)
+            on = (u >= 0) & (u <= 1) & (v >= 0) & (v <= 1) & (p[:, 1] < SOLE_HEIGHT + 0.03)
+            px = sample(self.img, u[on], v[on])
+            # the picture's outline, and only where the paw faces the floor: its sides keep the drawn toes
+            a = px[:, 3:4] * sstep(0.4, 0.8, -n[on, 1])[:, None]
+            out[on] = out[on] * (1 - a) + px[:, :3] * a
+        return out
 
 
 def tail_coords(bm, m):
@@ -459,9 +500,12 @@ def paint(ob, m, marks, size=2048):
     tail_px = t[:, 2] > 0.5
     k = sstep(join - 0.01, join + 0.1, t[tail_px, 0])[:, None]
     atlas[tail_px] = atlas[tail_px] * (1 - k) + pics.tail_colour(t[tail_px, 0], t[tail_px, 1] * 2 - 1) * k
+    soles = os.path.exists(SOLE)
+    if soles:
+        atlas = Soles(co, nr, marks).over(atlas, p, n)
     used = flat(maps['pos']).any(axis=1)
     report = {'overlapping faces': overlap, 'atlas used': f'{used.mean():.0%}', 'hidden from a picture': f'{(vis < 0.5).mean():.1%} of point-views',
-              'filled in': f'{(seen[used] < 0.04).mean():.1%} of the atlas'}
+              'filled in': f'{(seen[used] < 0.04).mean():.1%} of the atlas', 'soles': 'from tex-sole.webp' if soles else 'filled in (no paw-sole.png)'}
     # which picture paints each texel: front red, sides green, back blue, top yellow, the fill grey
     hue = np.array([[1, 0.15, 0.1], [0.15, 0.3, 1], [0.1, 0.85, 0.2], [0.1, 0.85, 0.2], [1, 0.9, 0.1]], np.float32)
     who = (w / np.maximum(w.sum(axis=1, keepdims=True), 1e-6)) @ hue

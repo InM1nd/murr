@@ -7,12 +7,14 @@
 //   - crops each picture to the cat so the texture pixels are spent on fur, not backdrop,
 //   - erases painted whiskers (the game adds real 3D ones),
 //   - finds the eyes in the front view (the game draws eyes and eyelids itself),
-//   - records where the cat sits in each picture (barsik.json).
+//   - records where the cat sits in each picture (barsik.json);
+//   - cuts out the picture of a paw sole for the undersides of the paws, if there is one (sole.mjs).
 // They go to models/cat/pictures/; run `npm run cat` afterwards to paint the cat again.
 //   npm run bake
 import sharp from 'sharp';
 import fs from 'node:fs';
 import { cutout } from './matte.mjs';
+import { bakeSole } from './sole.mjs';
 
 const SRC = 'model-src';
 const OUT = 'models/cat/pictures';
@@ -232,4 +234,8 @@ for (const [file, name] of [['front', 'front'], ['left-side', 'left'], ['right-s
 }
 for (const old of ['closed', 'happy', 'angry']) fs.rmSync(`${OUT}/tex-front-${old}.webp`, { force: true });
 if (!views.top) fs.rmSync(`${OUT}/tex-top.webp`, { force: true });
+if (fs.existsSync(`${SRC}/paw-sole.png`)) {
+  const aspect = await bakeSole(`${SRC}/paw-sole.png`, `${OUT}/tex-sole.webp`);
+  console.log(`tex-sole.webp  sole ${aspect.toFixed(2)} wide to long`);
+} else fs.rmSync(`${OUT}/tex-sole.webp`, { force: true });
 fs.writeFileSync(`${OUT}/barsik.json`, JSON.stringify({ views }, null, 2) + '\n');

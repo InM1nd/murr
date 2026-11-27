@@ -177,6 +177,53 @@ Nothing else in the picture: no cat, no other objects, no text. Square image, 15
 
 В Hunyuan3D загружай **hero**-картинку. Если есть выбор детализации — бери побольше треугольников, как со вторым котом.
 
+## Шаг 5. Кот: подушечки лап и рот ([спека 10](docs/specs/10-cat-polish.md), этап E)
+
+Кота красят пять картинок-ракурсов, но ни одна не видит лапы снизу. Подошвы сейчас просто кремовые, а это видно,
+когда кот лежит на боку, на спине или сидит на руках. Нужна **одна картинка подошвы**: сборка растянет её по каждой
+из четырёх подошв, для правых лап — зеркально.
+
+Приложи к запросу `model-src/front.png`, чтобы совпали стиль и цвет лап:
+```
+The underside of ONE front paw of this plush cat, seen straight from below, orthographic, no perspective:
+the sole fills the picture like a footprint. Toes at the TOP of the image, heel at the bottom.
+Exactly the same needle-felted wool / plush toy style and the same cream colour as the cat's paws.
+Four small round soft-pink toe beans in an arc across the top, one larger soft-pink rounded main pad
+below them, short cream fur between and around the pads. Symmetrical left to right.
+The outline of the sole is a rounded oval, a little longer than wide (about 6 wide to 7 long).
+Soft even studio light from the front, no strong highlights, no dark shading across the sole.
+No claws, no leg, no paw from the side, nothing else, no text.
+Plain flat light-grey background (#BFBFBF), NO cast shadow, NO contact shadow.
+Square image, 1024x1024, the sole centred with margin on all sides.
+```
+
+| файл | что проверить |
+|---|---|
+| `model-src/paw-sole.png` | пальцы сверху, подушка снизу; фон ровный серый без тени; подошва целиком в кадре; цвет шерсти как у лап на `front.png` |
+
+Потом:
+```
+npm run bake
+npm run cat
+```
+`npm run bake` вырежет подошву из фона (`models/cat/pictures/tex-sole.webp`), `npm run cat` наложит её на лапы.
+Посмотреть: `.shots/cat/painted-belly.png` (кот снизу) и `clip-belly-*.png` (кот на спине). Убрать картинку из
+`model-src/` — после тех же двух команд подошвы снова станут кремовыми.
+
+**По желанию — образцы рта.** Открытый рот рисует шейдер (горло, язык, клычки). Сейчас цвета и форма подобраны на
+глаз. С образцами я подгоню их под стиль кота руками; в сборку эти картинки не идут. Приложи `model-src/front.png`:
+```
+Close-up of this exact plush cat's head, straight front view at eye level, same needle-felted wool style,
+same face, stripes, eye and nose colours. [РОТ]. Soft even studio light, plain light-grey background,
+square 1024x1024, the whole head inside the frame.
+```
+
+| файл | [РОТ] |
+|---|---|
+| `model-src/ref/mouth-meow.png` | `meowing: mouth open in a soft rounded "o", pink tongue and dark inside visible, two tiny white upper fangs` |
+| `model-src/ref/mouth-yawn.png` | `a huge yawn: mouth stretched wide open, eyes squeezed shut, tongue curled up at the tip, four small fangs` |
+| `model-src/ref/mouth-hiss.png` | `hissing: mouth open wide at the corners, upper lip pulled up, fangs showing, ears flattened back` |
+
 ## Следующий уровень: живые позы
 
 Когда позы готовы, каждую можно превратить в короткий зацикленный клип (image-to-video: Kling, Runway, Luma):
