@@ -72,7 +72,9 @@ export function initInput(ctx: Ctx, effects: Fx, actions: Actions, catLife: CatL
   // petting tick
   setInterval(() => {
     if (petting && petDist > 6) {
-      handlePet(game.pet(Math.min(petDist * 0.07, 12)));
+      const r = game.pet(Math.min(petDist * 0.07, 12));
+      handlePet(r);
+      if (r === 'purr' || r === 'warn') cat.stroke();
       petDist = 0;
     }
   }, 140);

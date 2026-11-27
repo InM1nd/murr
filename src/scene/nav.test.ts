@@ -1,7 +1,7 @@
 // The cat must be able to get anywhere it is sent without walking through the furniture.
 
 import { describe, expect, it } from 'vitest';
-import { CLEARANCE, findPath, pathLength, type Obstacle, type Pt } from './nav';
+import { CLEARANCE, findPath, pathLength, pointAlong, smoothPath, type Obstacle, type Pt } from './nav';
 import { obstaclesOf, SLOTS, spotAt, WALKABLE, type SlotId, type Spot } from './slots';
 
 /** The smallest gap between a walked path and the edge of a footprint (negative = walked through it). */
@@ -40,6 +40,32 @@ describe('paths', () => {
     const bed: Obstacle = { x: 1, z: -2, r: 0.85 };
     expect(findPath({ x: 0, z: 0 }, bed, [bed], WALKABLE)).toEqual([bed]);
     expect(findPath(bed, { x: 0, z: 0 }, [bed], WALKABLE)).toEqual([{ x: 0, z: 0 }]);
+  });
+
+  it('round their corners into curves, still clear of the furniture, ends where they were', () => {
+    const o: Obstacle = { x: 0, z: -2, r: 0.8 };
+    const from = { x: 0, z: 0 }, to = { x: 0, z: -4 };
+    const path = findPath(from, to, [o], WALKABLE);
+    const round = smoothPath(from, path, [o]);
+    expect(round.length).toBeGreaterThan(path.length);
+    expect(round[round.length - 1]).toEqual(to);
+    expect(closest(from, round, o)).toBeGreaterThan(CLEARANCE - 0.02);
+    // no sharp turn left: between consecutive legs the heading changes by less than it did at the sharpest corner
+    const turns = (pts: Pt[]) => pts.slice(1, -1).map((b, i) => {
+      const a = i ? pts[i - 1] : from, c = pts[i + 1] ?? b;
+      const h1 = Math.atan2(b.x - a.x, b.z - a.z), h2 = Math.atan2(c.x - b.x, c.z - b.z);
+      return Math.abs(Math.atan2(Math.sin(h2 - h1), Math.cos(h2 - h1)));
+    });
+    expect(Math.max(...turns([from, ...round]))).toBeLessThan(Math.max(...turns([from, ...path])));
+    expect(smoothPath(from, [to], [o])).toEqual([to]);
+  });
+
+  it('find the point a given way along them', () => {
+    const from = { x: 0, z: 0 }, path = [{ x: 1, z: 0 }, { x: 1, z: 2 }];
+    expect(pointAlong(from, path, 0.5)).toEqual({ x: 0.5, z: 0 });
+    expect(pointAlong(from, path, 2)).toEqual({ x: 1, z: 1 });
+    expect(pointAlong(from, path, 9)).toEqual({ x: 1, z: 2 });
+    expect(pointAlong(from, [], 1)).toEqual(from);
   });
 
   it('still answer when there is no way round', () => {

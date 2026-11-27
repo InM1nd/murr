@@ -11,7 +11,7 @@ from mathutils import Quaternion, Vector
 import kinematics
 import moves
 import poses
-from poses import ANGRY, BOW, EAT, LIE, SIT, SLEEP, STAND, WATCH, beg, groom, scratch, stretch, walk
+from poses import ANGRY, BOW, EAT, LIE, SIT, SLEEP, STAND, WATCH, beg, groom, scratch, stretch
 
 FPS = 30
 
@@ -21,18 +21,20 @@ FPS = 30
 CLIPS = {
     'stand': STAND, 'sit': SIT, 'lie': LIE, 'eat': EAT, 'bow': BOW, 'angry': ANGRY,
     'sleep': SLEEP, 'watch': WATCH,
-    'walk': (18, walk), 'run': (moves.RUN_FRAMES, moves.run), 'groom': (36, groom), 'beg': (60, beg), 'scratch': (16, scratch),
+    'walk': (moves.WALK_FRAMES, moves.walk), 'sneak': (moves.SNEAK_FRAMES, moves.sneak), 'trot': (moves.TROT_FRAMES, moves.trot),
+    'run': (moves.RUN_FRAMES, moves.run), 'groom': (36, groom), 'beg': (60, beg), 'scratch': (16, scratch),
     'stretch': (81, stretch, 't'), 'jump': (moves.JUMP_FRAMES, moves.jump, 't'),
     **{name: (frames, fn, 't') for name, (frames, fn) in moves.TRANSITIONS.items()},
 }
 
 # for the pictures: which frames of each clip to show (the first is clip-<name>-*, then clip-<name>2-*, …)
-SHOW = {'walk': [4], 'run': [3, 8], 'groom': [6], 'beg': [15], 'scratch': [4], 'jump': [5, 8, 12, 16], 'stretch': [25, 58],
+SHOW = {'walk': [4, 9], 'sneak': [7], 'trot': [3], 'run': [3, 8], 'groom': [6], 'beg': [15], 'scratch': [4], 'jump': [5, 8, 12, 16], 'stretch': [25, 58],
         'sitdown': [10], 'standup': [8], 'liedown': [14], 'getup': [10], 'sit2lie': [12], 'lie2sit': [12], 'curlup': [16, 32], 'uncurl': [10, 22]}
 
-# what the game needs to know about the clips (written to cat.json): the speed the run was made for,
+# what the game needs to know about the clips (written to cat.json): the speed each gait was made for,
 # and the share of the jump the cat is off the floor (the game moves it sideways only then)
-INFO = {'run': {'speed': moves.RUN_SPEED}, 'jump': {'air': moves.JUMP_AIR}}
+INFO = {'walk': {'speed': moves.WALK_SPEED}, 'sneak': {'speed': moves.SNEAK_SPEED}, 'trot': {'speed': moves.TROT_SPEED},
+        'run': {'speed': moves.RUN_SPEED}, 'jump': {'air': moves.JUMP_AIR}}
 
 
 def frames_to_show(name):
@@ -70,7 +72,9 @@ def add_all(arm):
         made.append(name)
     arm.animation_data.action = None
     reset(arm)
-    return f'{len(made)} clips: ' + ', '.join(made) + '\nCAT paws above the floor in still poses: ' + paws_report()
+    return (f'{len(made)} clips: ' + ', '.join(made) + '\nCAT paws above the floor in still poses: ' + paws_report()
+            + '\nCAT paws that are down miss their spot by at most (cm of a 1-unit cat): '
+            + ', '.join(f'{g} {m * 100:.1f}' for g, m in moves.MISS.items()))
 
 
 def paws_report():

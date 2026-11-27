@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { keepChannel } from './glb-anim.mjs';
+import { constantValue, isRest, keepChannel } from './glb-anim.mjs';
+
+describe('channels that do not change', () => {
+  it('finds the one value a channel holds all through, or none', () => {
+    expect(constantValue(new Float32Array([0, 0, 0.5, 1, 0, 0, 0.5, 1]), 4)).toEqual([0, 0, 0.5, 1]);
+    expect(constantValue(new Float32Array([0, 0, 0.5, 1, 0, 0.1, 0.5, 1]), 4)).toBeNull();
+  });
+
+  it('knows a rotation at rest', () => {
+    expect(isRest([0, 0, 0, 1])).toBe(true);
+    expect(isRest([0, 0, 0, -1])).toBe(true);
+    expect(isRest([0.1, 0, 0, 0.99])).toBe(false);
+  });
+});
 
 const json = { nodes: [{ name: 'root' }, { name: 'neck' }] };
 const ch = (node, path) => ({ target: { node, path } });

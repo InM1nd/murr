@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { slimAnimations } from './glb-anim.mjs';
-import { packWeights } from './glb-weights.mjs';
+import { packUVs, packWeights } from './glb-weights.mjs';
 
 function findBlender() {
   const candidates = [process.env.BLENDER];
@@ -54,6 +54,8 @@ if (cat) {
   console.log(`cat.glb clips slimmed: ${(b0 / 1024).toFixed(0)} → ${(b1 / 1024).toFixed(0)} KB`);
   const [before, after] = packWeights('public/models/cat.glb');
   console.log(`cat.glb skin weights packed: ${(before / 1024).toFixed(0)} → ${(after / 1024).toFixed(0)} KB`);
+  const [uv0, uv1] = packUVs('public/models/cat.glb');
+  console.log(`cat.glb texture coordinates packed: ${(uv0 / 1024).toFixed(0)} → ${(uv1 / 1024).toFixed(0)} KB`);
   for (const f of ['cat.glb', 'cat-atlas.webp', 'cat.json']) console.log(`${f}: ${(fs.statSync(`public/models/${f}`).size / 1024).toFixed(0)} KB`);
   console.log('Pictures to check: .shots/cat/ (painted-*.png)');
   process.exit(0);

@@ -11,7 +11,8 @@ import { Cat3D, SHADOW_LAYER, type PoseName } from './cat3d';
 import { mergeStatic } from './scene/merge';
 import type { Ears, Voice } from './cat/face';
 import { bowlFromModel, makeBed, makeBowl, makeLamp, makeLitter, makePicture, makePlant, makePost, makeRug, makeShelf, makeToys, type Bowl, type Lamp, type Litter } from './props3d';
-import { findPath, pathLength, type Obstacle, type Pt } from './scene/nav';
+import { findPath, pathLength, pointAlong, smoothPath, type Obstacle, type Pt } from './scene/nav';
+import { gaitAt, paceAt, type Gait } from './cat/motion/pace';
 import { QualityGovernor, TIERS, type QualitySetting, type Tier } from './scene/quality';
 import { propModel } from './scene/props';
 import { buildRoom, type Room3D, type Tod } from './scene/room3d';
@@ -27,9 +28,10 @@ const SW = 400, SH = 620;
 const HOME = { x: 200, y: 540 }, UNIT = 85;
 /** The page's touch box for the cat was drawn for a cat this big (stage px per unit). */
 const BOX_UNIT = 136;
-const WALK_SPEED = 2.0;
-/** With the built skeleton's run clip the cat runs on a long way, and slows to a walk near the end. */
-const RUN_SPEED = 3.4, RUN_FROM = 2.6, RUN_UNTIL = 0.8;
+/** Sent somewhere without being told how, the cat runs when it is a long way, and drops to a walk near the end (units). */
+const RUN_FROM = 2.6, RUN_UNTIL = 0.8;
+/** On the move the body faces this far along the path (units); setting off further round than TURN_FIRST (radians), it turns on the spot first. */
+const LOOK_AHEAD = 0.45, TURN_FIRST = 0.7;
 /** The care things a tap can use, how tall each is (cat units), and the smallest touch area (stage px). */
 export type TapThing = 'bowl' | 'litter' | 'bed' | 'lamp';
 const TAP_THINGS: TapThing[] = ['bowl', 'litter', 'bed', 'lamp'];
@@ -101,7 +103,9 @@ export class Cat3DView {
   /** The way the cat last walked, for poses that keep it. */
   private walkYaw = REST_YAW;
   private running = false;
-  private hurry = false;
+  /** How it was told to go (null: it chooses), and how fast it is going now (units / s). */
+  private told: Gait | null = null;
+  private speedNow = 0;
   /** When the next hop comes while the activity asks for hops (playing with a toy), s of the frame clock. */
   private nextHop = 0;
   private clock = 0;
@@ -341,12 +345,16 @@ export class Cat3DView {
   setMood(mood: Mood) { this.mood = mood; }
 
   // ---------- the body the cat's activities drive (Body in src/cat/activity.ts) ----------
-  /** Where the cat should be; it walks there on its own, round the furniture (`hurry`: runs all the way). */
-  goTo(p: Pt, hurry = false) {
-    this.hurry = hurry;
+  /**
+   * Where the cat should be; it goes there on its own, round the furniture, in curves.
+   * `how`: true = runs all the way, a gait = goes in that gait; else it walks, and runs a long way.
+   */
+  goTo(p: Pt, how: boolean | Gait = false) {
+    this.told = how === true ? 'run' : how || null;
     if (this.placed && Math.hypot(p.x - this.target.x, p.z - this.target.z) < 1e-3) return;
     this.target = { x: p.x, z: p.z };
-    this.path = this.placed ? findPath({ x: this.pos.x, z: this.pos.z }, this.target, this.obstacles, WALKABLE) : [];
+    const from = { x: this.pos.x, z: this.pos.z };
+    this.path = this.placed ? smoothPath(from, findPath(from, this.target, this.obstacles, WALKABLE), this.obstacles) : [];
     this.drawPath();
   }
   /** Be there at once, without walking. */
@@ -380,6 +388,7 @@ export class Cat3DView {
   say(voice: Voice) { if (this.ready) this.cat.say(voice); }
   slowBlink() { if (this.ready) this.cat.slowBlink(); }
   tilt() { if (this.ready) this.cat.tilt(); }
+  stroke() { if (this.ready) this.cat.stroke(); }
   setBowl(fill: number) { this.bowl?.setFill(fill); }
   bounceBowl() { this.bowl?.bounce(); }
   /** clean: 0..100, as in the game. */
@@ -415,9 +424,20 @@ export class Cat3DView {
 
     // walk the path, one leg at a time
     if (!this.placed) { this.pos.set(this.target.x, 0, this.target.z); this.placed = true; }
-    const ahead = this.path.length ? pathLength({ x: this.pos.x, z: this.pos.z }, this.path) : 0;
-    this.running = cat.hasClips && (this.hurry || (this.running ? ahead > RUN_UNTIL : ahead > RUN_FROM));
-    let dx = 0, dz = 0, left = (this.running ? RUN_SPEED : WALK_SPEED) * dt;
+    // how fast, in which gait: speeding up from a standstill, slowing to arrive (cat/motion/pace.ts). The body
+    // faces a point a little way along the path, so it is already turning into a curve as it reaches it;
+    // setting off the wrong way round, it first turns where it stands (stepping round on its footholds)
+    const here = { x: this.pos.x, z: this.pos.z };
+    const ahead = this.path.length ? pathLength(here, this.path) : 0;
+    const aim = this.path.length ? pointAlong(here, this.path, LOOK_AHEAD) : null;
+    const aimYaw = aim ? Math.atan2(aim.x - here.x, aim.z - here.z) : this.walkYaw;
+    const off = Math.atan2(Math.sin(aimYaw - cat.heading), Math.cos(aimYaw - cat.heading));
+    const turnFirst = this.path.length > 0 && this.speedNow < 0.3 && Math.abs(off) > TURN_FIRST;
+    this.running = this.running ? ahead > RUN_UNTIL : ahead > RUN_FROM;
+    const wanted: Gait = !cat.hasClips ? 'walk' : this.told ?? (this.running ? 'run' : 'walk');
+    this.speedNow = turnFirst ? 0 : paceAt(this.speedNow, wanted, ahead, dt);
+    const gait = gaitAt(wanted, this.speedNow);
+    let dx = 0, dz = 0, left = this.speedNow * dt;
     while (this.path.length && left > 0) {
       dx = this.path[0].x - this.pos.x; dz = this.path[0].z - this.pos.z;
       const d = Math.hypot(dx, dz);
@@ -432,13 +452,13 @@ export class Cat3DView {
 
     let yaw = look.yaw ?? REST_YAW;
     const turn = act?.yaw;
-    if (walking) yaw = this.walkYaw = Math.atan2(dx, dz);
+    if (walking) yaw = this.walkYaw = aim ? aimYaw : Math.atan2(dx, dz);
     else if (turn === 'keep') yaw = this.walkYaw;
     else if (typeof turn === 'number') yaw = turn;
     else if (turn) yaw = Math.atan2(turn.x - this.pos.x, turn.z - this.pos.z);
     else if (this.mood === 'eat') yaw = Math.atan2(SLOTS.bowl.x - this.pos.x, SLOTS.bowl.z - this.pos.z);
     else if (this.mood === 'play' && this.playYaw !== null) yaw = this.playYaw;
-    cat.setWalking(walking, this.running);
+    cat.setGait(walking && !turnFirst ? gait : null, this.speedNow);
     cat.setPose(walking ? 'stand' : look.pose, walking ? 0.25 : 0.55);
     cat.face(yaw);
     cat.eyes.closed = walking ? 0 : look.closed ?? 0;

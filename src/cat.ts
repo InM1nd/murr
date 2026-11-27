@@ -289,6 +289,8 @@ export class CatView {
   blep() { this.view3d?.say('blep'); }
   /** Tip the head over, curious (3D). */
   tilt() { this.view3d?.tilt(); }
+  /** A stroke that pleased it: the 3D cat leans into the hand, and kneads if it goes on. */
+  stroke() { this.view3d?.stroke(); }
   boop() { if (this.is3D) this.view3d!.boop(); else this.pulse('boop', 460); }
   slowBlink() { if (this.is3D) this.view3d!.slowBlink(); else this.pulse('slowblink', 1300); }
 

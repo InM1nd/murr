@@ -17,9 +17,10 @@ const FACING_YOU: ActLook = { pose: 'sit', yaw: 0, tail: 0.4 };
 /**
  * Going after the feather, in cat units: the floor under it is taken this far (stage px) below
  * the drawn tip; the cat stops this short of it, does not bother when nearer than `near`, and
- * only changes course when the feather has moved on by `retarget`.
+ * only changes course when the feather has moved on by `retarget`. Nearer than `stalk` it creeps
+ * up on it; further than `run` it runs; in between it trots.
  */
-const CHASE = { belowToy: 40, stopShort: 0.75, near: 1.1, retarget: 0.35 };
+const CHASE = { belowToy: 40, stopShort: 0.75, near: 1.1, retarget: 0.35, stalk: 2.0, run: 3.5 };
 
 export function createCatLife(ctx: Ctx) {
   const { game, cat, shared } = ctx;
@@ -51,7 +52,8 @@ export function createCatLife(ctx: Ctx) {
     const to = { x: under.x + ((at.x - under.x) / d) * CHASE.stopShort, z: under.z + ((at.z - under.z) / d) * CHASE.stopShort };
     if (chaseTo && Math.hypot(to.x - chaseTo.x, to.z - chaseTo.z) < CHASE.retarget) return;
     chaseTo = to;
-    body.goTo(to);
+    // close to it, it stalks low and slow; further off it trots, a long way off it runs
+    body.goTo(to, d < CHASE.stalk ? 'sneak' : d > CHASE.run ? 'run' : 'trot');
   }
 
   function world(): World {

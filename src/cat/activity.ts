@@ -13,6 +13,7 @@ import { CLEARANCE, type Pt } from '../scene/nav';
 import { besideSlot, obstaclesOf, SLOTS, spotAt, WALKABLE } from '../scene/slots';
 import type { StatKey } from '../save/schema';
 import { decide, freshMemory, type Choice, type Situation } from './brain';
+import type { Gait } from './motion/pace';
 import type { PoseName } from './poses';
 
 /** How the cat holds itself while it is not walking. */
@@ -29,8 +30,8 @@ export interface ActLook {
 
 /** The cat's body as the activities see it (Cat3DView implements it). */
 export interface Body {
-  /** Walk there, round the furniture; `hurry`: run all the way. */
-  goTo(p: Pt, hurry?: boolean): void;
+  /** Walk there, round the furniture; `how`: true = run all the way, or a gait (a trot when called); else it walks, and runs a long way. */
+  goTo(p: Pt, how?: boolean | Gait): void;
   /** Be there at once (before anyone sees the cat). */
   place(p: Pt): void;
   readonly walking: boolean;
@@ -149,7 +150,8 @@ export function createLife(rnd: () => number) {
     mem.current = id; mem.startedAt = now;
     endAt = between(ACTIVITIES[id].ms);       // a length for now; turned into a time once it starts
     target = placeFor(id, body, host);
-    body.goTo(target, id === 'zoomies');
+    // zoomies are a dash; called, it trots over, glad to come
+    body.goTo(target, id === 'zoomies' ? true : id === 'come' ? 'trot' : undefined);
     body.act(WALK);
     phase = 'go';
     nextDecide = now + between(BRAIN.decideMs);

@@ -92,6 +92,15 @@
     "dip": 0.005
   },
   "clips": {
+    "walk": {
+      "speed": 1.6
+    },
+    "sneak": {
+      "speed": 0.9
+    },
+    "trot": {
+      "speed": 2.4
+    },
     "run": {
       "speed": 3.4
     },

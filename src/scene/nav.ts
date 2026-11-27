@@ -70,6 +70,53 @@ export function findPath(from: Pt, to: Pt, obstacles: readonly Obstacle[], bound
   return path;
 }
 
+/** How far before and after a corner the path starts bending round it (at most; less on short legs). */
+const ROUND = 0.5;
+
+/**
+ * The path of findPath with its corners rounded, so the cat walks round in a curve instead of
+ * stopping to turn on each corner: every corner becomes a few points on an arc from a little
+ * before it to a little after. A corner whose arc would come too close to a footprint keeps
+ * its sharp turn. `from` is where the path starts (not part of it); the ends do not move.
+ */
+export function smoothPath(from: Pt, path: readonly Pt[], obstacles: readonly Obstacle[]): Pt[] {
+  if (path.length < 2) return [...path];
+  const reach = (o: Obstacle) => o.r + CLEARANCE;
+  const ends = obstacles.filter((o) => dist(from, o) < reach(o) || dist(path[path.length - 1], o) < reach(o));
+  const clear = (pts: Pt[]) => pts.every((p, i) => i === 0 || obstacles.every((o) => ends.includes(o) || segDist(pts[i - 1], p, o) >= reach(o) - 1e-6));
+  const out: Pt[] = [];
+  let prev = from;
+  for (let i = 0; i < path.length - 1; i++) {
+    const a = prev, b = path[i], c = path[i + 1];
+    const ab = dist(a, b), bc = dist(b, c);
+    const cut = Math.min(ROUND, ab * 0.45, bc * 0.45);
+    if (cut < 1e-3) { out.push(b); prev = b; continue; }
+    const p0 = { x: b.x + ((a.x - b.x) / ab) * cut, z: b.z + ((a.z - b.z) / ab) * cut };
+    const p2 = { x: b.x + ((c.x - b.x) / bc) * cut, z: b.z + ((c.z - b.z) / bc) * cut };
+    const arc: Pt[] = [];
+    for (let k = 0; k <= 4; k++) {
+      const t = k / 4, u = 1 - t;
+      arc.push({ x: u * u * p0.x + 2 * u * t * b.x + t * t * p2.x, z: u * u * p0.z + 2 * u * t * b.z + t * t * p2.z });
+    }
+    if (clear([a, ...arc, c])) { out.push(...arc); prev = arc[arc.length - 1]; }
+    else { out.push(b); prev = b; }
+  }
+  out.push(path[path.length - 1]);
+  return out;
+}
+
+/** The point `d` along a path that starts at `from` (its end, if the path is shorter). */
+export function pointAlong(from: Pt, path: readonly Pt[], d: number): Pt {
+  let at = from;
+  for (const p of path) {
+    const leg = dist(at, p);
+    if (leg >= d && leg > 0) return { x: at.x + ((p.x - at.x) / leg) * d, z: at.z + ((p.z - at.z) / leg) * d };
+    d -= leg;
+    at = p;
+  }
+  return at;
+}
+
 /** Length of a path that starts at `from`. */
 export function pathLength(from: Pt, path: readonly Pt[]): number {
   let total = 0, at = from;

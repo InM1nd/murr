@@ -16,6 +16,7 @@ import { createClipPlayer, type ClipPlayer } from './cat/clips';
 import { EARS, MOUTH_SHUT, mouthAt, SLOW_BLINK, slowBlinkAt, TILT_LENGTH, tiltAt, VOICE_LENGTH, type Ears, type Voice } from './cat/face';
 import { createLegs, type Legs } from './cat/motion/legs';
 import { delayFor } from './cat/motion/overlap';
+import { GAIT_SPEED, type Gait } from './cat/motion/pace';
 import { createSecondary } from './cat/motion/secondary';
 import { transitionFor } from './cat/motion/transitions';
 import { creaseShade, jawMask, nearestValues, weld } from './cat/mesh';
@@ -31,6 +32,8 @@ export { POSES, type PoseName };
  */
 export const SHADOW_LAYER = 1;
 
+const GAITS: Gait[] = ['walk', 'sneak', 'trot', 'run'];
+
 /** What the cat build writes next to the mesh (game space: y up, z towards the nose). */
 interface CatInfo {
   height: number;
@@ -45,7 +48,7 @@ interface CatInfo {
   /** the mouth in the front picture: where the lips part, the half-width to the corners, how far the lip arcs dip */
   mouth?: { u: number; v: number; half: number; dip: number };
   /** about the clips: the speed (units / s) the run was made for */
-  clips?: { run?: { speed: number }; jump?: { air: [number, number] } };
+  clips?: Partial<Record<Gait, { speed: number }>> & { jump?: { air: [number, number] } };
 }
 
 /** The skeleton and clips that came in cat.glb. */
@@ -60,6 +63,9 @@ const TRANS_IN = 0.12, TRANS_OUT = 0.3;
 const JAW_OPEN = 0.3, TILT = 0.3;
 /** The fur stands this much deeper fully fluffed up (× its depth). */
 const FLUFF_DEPTH = 0.9;
+/** Stroked this long without a break (s), it starts kneading. */
+const KNEAD_AFTER = 2.5;
+const smooth01 = (v: number) => { const k = clamp(v, 0, 1); return k * k * (3 - 2 * k); };
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -97,17 +103,24 @@ export class Cat3D {
   /** What the mix eases towards: the pose, or the transition clip carrying the cat to it. */
   private goal = 'stand';
   private trans: { clip: string; t: number; dur: number; lands: PoseName } | null = null;
-  /** The speed the run clip was made for (cat.json). */
-  private runSpeed = 3.4;
+  /** The speed each gait's clip was made for (cat.json): played at the cat's real speed, its paws do not slide. */
+  private gaitSpeed: Record<Gait, number> = { ...GAIT_SPEED };
   private from: Pose = {};
   private to: Pose = {};
   private blend = 1;
   private blendSpeed = 3;
   private t = 0;
-  private walk = 0;       // 0..1 weight of the walk cycle
+  private walk = 0;       // 0..1: how much the cat is on the move (whatever the gait)
   private walkTarget = 0;
-  private run = 0;        // 0..1 of the walk that is a run
-  private runTarget = 0;
+  /** How much of the moving is each gait (they ease into one another), and which it is heading for. */
+  private gaitMix: Record<Gait, number> = { walk: 1, sneak: 0, trot: 0, run: 0 };
+  private gait: Gait = 'walk';
+  /**
+   * Where in its stride the cat is (0..1), shared by all the gaits' clips, and how fast it is
+   * going over the floor. The stride moves on by exactly the ground covered, so a paw that is
+   * down stays put at any speed, and gaits easing into one another stay in step.
+   */
+  private stridePhase = 0; private moveSpeed = 0;
   private walkPhase = 0;
   private lookX = 0; private lookY = 0; private lookTX = 0; private lookTY = 0;
   private yaw = 0; private yawTarget = 0;
@@ -135,6 +148,8 @@ export class Cat3D {
   private squint = 0;
   private slowT = -1;
   private tiltT = -1; private tiltSide = 1;
+  /** Being stroked: when the last stroke came, how much the body gives itself to it, how long it has gone on. */
+  private strokedAt = -10; private strokeNow = 0; private strokeFor = 0;
   poseName: PoseName = 'stand';
 
   static async load(base = '/models/', opts: Cat3DOptions = {}): Promise<Cat3D> {
@@ -271,7 +286,7 @@ export class Cat3D {
     for (const [name, b] of Object.entries(this.bones)) this.rest[name] = b.getWorldPosition(new THREE.Vector3());
     if (rigged) {
       this.clips = createClipPlayer(rigged.clips, skeleton.bones);
-      this.runSpeed = info.clips?.run?.speed ?? this.runSpeed;
+      for (const g of GAITS) this.gaitSpeed[g] = info.clips?.[g]?.speed ?? this.gaitSpeed[g];
       this.jumpDur = this.clips.duration('jump') || this.jumpDur;
       this.jumpAir = info.clips?.jump?.air ?? this.jumpAir;
       this.legs = createLegs(this.group, this.bones, this.rest);
@@ -395,8 +410,15 @@ export class Cat3D {
   look(nx: number, ny: number) { this.lookTX = clamp(nx, -1, 1); this.lookTY = clamp(ny, -1, 1); }
   /** Turn the whole body (radians, 0 = facing the camera). */
   face(yaw: number) { this.yawTarget = yaw; }
+  /** Which way the body faces now (radians). */
+  get heading() { return this.yaw; }
   /** Walking (and, with the built skeleton, running instead). */
-  setWalking(on: boolean, running = false) { this.walkTarget = on ? 1 : 0; this.runTarget = on && running ? 1 : 0; }
+  /** On the move in this gait at `speed` (units / s), or still (null). Without the built skeleton every gait is the fallback's walk. */
+  setGait(gait: Gait | null, speed = 0) {
+    this.walkTarget = gait ? 1 : 0;
+    this.moveSpeed = gait ? speed : 0;
+    if (gait) this.gait = this.clips?.has(gait) ? gait : 'walk';
+  }
   hop(dir = 0) { this.jump = 0; this.jumpDir = dir; }
   boop() { this.squash = 0; }
   /** Meow, hiss, yawn, lick…: the mouth (and with it the jaw, the head, the eyes) for that sound. */
@@ -405,6 +427,8 @@ export class Cat3D {
   slowBlink() { this.slowT = 0; }
   /** Tip the head over, curious. */
   tilt(side = Math.random() < 0.5 ? -1 : 1) { this.tiltT = 0; this.tiltSide = side; }
+  /** A stroke of the hand (call it as the strokes come): the cat leans into it; stroked on and on, it kneads. */
+  stroke() { this.strokedAt = this.t; }
 
   /** The fallback skeleton's pose: the tables blended. */
   private current(): Pose {
@@ -446,11 +470,16 @@ export class Cat3D {
     }
     const w = this.walk, still = (1 - w) * (1 - hop), out: Record<string, number> = {};
     for (const [p, k] of Object.entries(this.mix)) out[p] = (k / (sum || 1)) * still;
-    out.walk = w * (1 - this.run) * (1 - hop);
-    out.run = w * this.run * (1 - hop);
+    // one stride for all the gaits: it moves on by the ground covered over the (mixed) stride length
+    let stride = 0, mixed = 0;
+    for (const g of GAITS) { stride += this.gaitMix[g] * this.gaitSpeed[g] * this.clips!.duration(g); mixed += this.gaitMix[g]; }
+    stride /= mixed || 1;
+    if (stride > 1e-3) this.stridePhase = (this.stridePhase + (dt * this.moveSpeed) / stride) % 1;
+    for (const g of GAITS) {
+      out[g] = w * this.gaitMix[g] * (1 - hop);
+      this.clips!.seek(g, this.stridePhase);
+    }
     out.jump = hop;
-    // the run was made for one speed: played faster or slower to match the real one, its paws stay put
-    this.clips!.setRate('run', clamp(this.speed / this.runSpeed, 0.5, 1.6));
     return out;
   }
 
@@ -462,13 +491,15 @@ export class Cat3D {
     this.blend = Math.min(1, this.blend + dt * this.blendSpeed);
     const ease = (cur: number, target: number, rate: number) => cur + (target - cur) * (1 - Math.exp(-dt * rate));
     this.walk = ease(this.walk, this.walkTarget, 9);
-    this.run = ease(this.run, this.runTarget, 6);
+    // (quickly: two gaits half and half put the paws in between their places, and between those they slide)
+    for (const g of GAITS) this.gaitMix[g] = ease(this.gaitMix[g], g === this.gait ? 1 : 0, 12);
     this.lookX = ease(this.lookX, this.lookTX, 7);
     this.lookY = ease(this.lookY, this.lookTY, 7);
     let dy = this.yawTarget - this.yaw;
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    // on the spot it turns slower, so its paws can step round (cat/motion/gait.ts); walking, it steers briskly
-    this.yaw += dy * (1 - Math.exp(-dt * (this.walk > 0.5 ? 7 : 3.2)));
+    // on the spot it turns slower, so its paws can step round (cat/motion/gait.ts); on the move it keeps
+    // its body close along the (rounded) path: lagging behind a curve, its paws would be dragged sideways
+    this.yaw += dy * (1 - Math.exp(-dt * (this.walk > 0.5 ? 14 : 3.2)));
     for (const k of ['closed', 'happy', 'angry', 'half', 'pupil'] as const) this.eyesNow[k] = ease(this.eyesNow[k], this.eyes[k], k === 'pupil' ? 5 : 10);
 
     // the procedural layers, as turns added to the bones (radians about x, y, z) and offsets of the body
@@ -554,8 +585,9 @@ export class Cat3D {
     else this.poseFromTables(L, jx, y);
     this.group.rotation.y = this.yaw;
     this.group.scale.set(sx, sy, sx);
-    // standing or walking (not running or mid-hop), its paws keep to footholds on the floor
-    const onFeet = this.poseName === 'stand' && !this.trans && this.run < 0.5 && this.jump < 0 ? 1 : 0;
+    // standing (and turning or shuffling on the spot), its paws keep to footholds on the floor; on the move
+    // the gaits' clips place them, in step with the body (they were made on the same leg rules)
+    const onFeet = this.poseName === 'stand' && !this.trans && this.jump < 0 ? 1 - this.walk : 0;
     this.legsW += (onFeet - this.legsW) * (1 - Math.exp(-dt * 8));
     this.legs?.update(dt, this.legsW);
   }
@@ -638,6 +670,30 @@ export class Cat3D {
     this.tailLiftNow = ease(this.tailLiftNow, this.tailLift * upright, 3);
     const N = this.tails.length;
     this.tails.forEach((bone, i) => turn(bone.name, this.tailLiftNow * 0.12 * (8 / Math.max(1, N)) * (i >= N - 3 ? 1.6 : 1)));
+
+    // under the hand: the head pushes up into it; standing, the back rises to meet it (the paws stay on their
+    // footholds); stroked on and on while sitting or lying, the front paws knead, one and then the other
+    const stroked = this.t - this.strokedAt < 0.45;
+    this.strokeNow = ease(this.strokeNow, stroked ? 1 : 0, stroked ? 5 : 2.5);
+    this.strokeFor = stroked ? this.strokeFor + dt : Math.max(0, this.strokeFor - dt * 2);
+    const s = this.strokeNow;
+    if (s > 0.001) {
+      turn('neck', -0.16 * s);
+      turn('head', -0.08 * s);
+      const standing = this.poseName === 'stand' && !this.trans ? 1 - this.walk : 0;
+      turn('loin', -0.12 * s * standing);
+      turn('ribs', 0.1 * s * standing);
+      const settled = this.poseName === 'sit' || this.poseName === 'lie' ? 1 : 0;
+      const knead = s * settled * smooth01((this.strokeFor - KNEAD_AFTER) / 1);
+      if (knead > 0.001) {
+        const ph = this.t * 7;
+        for (const [leg, off] of [['fl', 0], ['fr', Math.PI]] as const) {
+          const up = Math.max(0, Math.sin(ph + off)) * knead;
+          // (measured on the sitting cat: the paw comes up about 0.07 and down again on the same spot)
+          turn(leg + 'U', -0.6 * up); turn(leg + 'L', 1.2 * up); turn(leg + 'P', -0.3 * up);
+        }
+      }
+    }
 
     this.fluffNow = ease(this.fluffNow, this.fluff, 4);
     for (const s of this.shells) {

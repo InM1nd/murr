@@ -232,21 +232,7 @@ def plant(kin):
 
 
 # ---------------------------------------------------------------- cycles
-
-def walk(ph):
-    """A walking step, as the game drew it: diagonal pairs of legs, a little bounce and sway."""
-    s = math.sin(ph)
-    lift_a, lift_b = max(0.0, -math.cos(ph)) * 0.7, max(0.0, math.cos(ph)) * 0.7
-    A = 0.62
-    p = add(STAND,
-            flU=(s * A, 0, 0), hrU=(s * A, 0, 0), frU=(-s * A, 0, 0), hlU=(-s * A, 0, 0),
-            flL=(lift_a, 0, 0), hrL=(lift_a, 0, 0), frL=(lift_b, 0, 0), hlL=(lift_b, 0, 0),
-            flP=(-lift_a * 0.5, 0, 0), hrP=(-lift_a * 0.5, 0, 0), frP=(-lift_b * 0.5, 0, 0), hlP=(-lift_b * 0.5, 0, 0),
-            root=(0, 0, s * 0.045), hips=(0, s * 0.09, 0), chest=(0, -s * 0.07, 0), neck=(math.sin(ph * 2) * 0.03, 0, 0),
-            tail1=(0, -s * 0.14, 0))
-    p['y'] = abs(s) * 0.035
-    return p
-
+# (the gaits — walk, stalk, trot, run — are in moves.py: their paws are placed by the leg rules)
 
 def groom(ph):
     """Licking the paw: the head bobs onto it in short strokes."""

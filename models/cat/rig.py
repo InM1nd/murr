@@ -234,6 +234,8 @@ def light_copy(cat, arm):
     skin.object = arm
     bpy.ops.object.vertex_group_limit_total(group_select_mode='ALL', limit=4)
     bpy.ops.object.vertex_group_normalize_all(group_select_mode='ALL', lock_active=False)
+    if 'tail' in light.data.attributes:            # only the full mesh's fallback skeleton uses the tail mark
+        light.data.attributes.remove(light.data.attributes['tail'])
     after = sum(len(p.vertices) - 2 for p in light.data.polygons)
     return light, f'light copy for fur and shadow: {after} triangles (of {tris})'
 

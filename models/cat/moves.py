@@ -1,8 +1,8 @@
 # Motions whose paws must stay put on the floor, made with the leg rules of kinematics.py:
 #
-#   run         — a bounding run whose paws, while down, move back at exactly the running speed,
-#                 so played at that speed the cat's paws do not slide (the game reads the speed
-#                 from cat.json);
+#   gaits       — walk, stalk, trot and run, whose paws, while down, move back at exactly the
+#                 gait's speed, so played at that speed the cat's paws do not slide (the game
+#                 reads the speeds from cat.json);
 #   transitions — sitting down, getting up, lying down, curling up and back: the body moves part
 #                 by part (the end that leads first, the head, ears and tail last), the paws stay
 #                 on the floor and only shift when they must, and each clip starts exactly in the
@@ -17,7 +17,7 @@ from mathutils import Quaternion, Vector
 import kinematics as K
 from poses import LIE, SIT, SLEEP, STAND, add, pose, sequence
 
-RUN_SPEED = 3.4          # cat units per second; the game runs at this speed (cat3dview.ts RUN_SPEED)
+RUN_SPEED = 3.4          # cat units per second; the game runs at this speed (cat/motion/pace.ts GAIT_SPEED)
 RUN_FRAMES = 12          # one stride, at 30 frames a second: 0.4 s
 
 
@@ -26,41 +26,137 @@ def smooth(k):
     return k * k * (3 - 2 * k)
 
 
-# ---------------------------------------------------------------- run
+# ---------------------------------------------------------------- gaits
+#
+# Every gait is the same rule with its own numbers: each paw, while it is down, moves back under
+# the body at exactly the gait's speed (so played at that speed, which cat.json tells the game, it
+# does not slide), then swings forward, lifted and toe pointed, to come down ahead. When in the
+# stride each paw comes down makes the gait: a walk sets them down one after another (hind left,
+# front left, hind right, front right), a trot in diagonal pairs, a run front pair then hind pair.
+# The body over the paws rises and dips with them; the head is kept steady against the body's
+# rocking, as a cat's is, except in the run.
+#
+# Standing, the cat's legs are all but straight (hip to ankle 0.52, the leg 0.521 long), so a paw
+# can hardly reach forward or back at all. A stride needs the paw a good way ahead and behind,
+# so the rule lowers the body as far as that takes, with some slack: the legs bend, as a cat's do
+# on the move. (Without it the paws could not get where they were sent and slid.)
+REACH_SLACK = 0.9         # a leg is never asked to reach further than this share of its length
+MISS: dict = {}           # gait → the furthest a paw that is down missed its spot (for the build log)
 
+
+def body_drop(reach):
+    """How far the body must come down for the paws to reach `reach`/2 ahead and behind their hips."""
+    drop = 0.0
+    for leg in K.LEGS:
+        U, L, P = (K.REST[leg + s] for s in 'ULP')
+        length = (L - U).length + (P - L).length
+        down = U.y - K.ankle_height()
+        h = reach / 2 + abs(P.z - U.z)
+        v = math.sqrt(max(0.0, (REACH_SLACK * length) ** 2 - h * h))
+        drop = max(drop, down - v)
+    return drop
+
+
+def stride(ph, frames, speed, phase, duty, lift, body, name):
+    """A pose at phase ph (0..2π) of one stride: `body` lowered as the reach needs, with the legs placed by the rule above."""
+    f = ph / (2 * math.pi)
+    reach = speed * duty * frames / 30                    # how far a paw travels back while it is down
+    # (a gait that already goes low, as the stalk does, is lowered only as far as it still must)
+    body = {**body, 'y': body['y'] - max(0.0, body_drop(reach) + min(0.0, body['y']))}
+    feet, turn = {}, {}
+    for leg in K.LEGS:
+        home = K.REST[leg + 'P']
+        u = (f - phase[leg]) % 1.0
+        if u < duty:                                      # down: moving back under the body as it goes on
+            k = u / duty
+            dz, up, toe = reach / 2 - reach * k, 0.0, 0.0
+        else:                                             # up: swinging forward to come down ahead
+            k = (u - duty) / (1 - duty)
+            dz = -reach / 2 + reach * smooth(k)
+            up, toe = lift * math.sin(math.pi * k), 0.7 * math.sin(math.pi * k)
+        feet[leg] = Vector((home.x, K.ankle_height() + up, home.z + dz))
+        turn[leg] = Quaternion((1, 0, 0), toe)
+    out = K.solve(body, feet, turn)
+    at = K.paws(out)
+    for leg in K.LEGS:
+        if (f - phase[leg]) % 1.0 < duty:
+            MISS[name] = max(MISS.get(name, 0.0), (at[leg] - feet[leg]).length)
+    return out
+
+
+def steady_head(p, x=0.0, y=0.0, z=0.0):
+    """`p` with the neck turned back against the body's rocking (x, y, z: how the body rocks), so the head stays level."""
+    return add(p, neck=(-x, -y, -z))
+
+
+# the run: a bound — front pair, then hind pair; the back flexes and stretches
 RUN_BODY = pose(
     neck=(-0.15, 0, 0), earL=(0.35, 0, 0.3), earR=(0.35, 0, -0.3),
     tail=(0, [(18, 0), (12, 0), (8, 0), (6, 0), (6, 0)]),                 # streaming out behind
 )
-# when in the stride each paw comes down (a fraction of it): the front pair, then the hind pair
 RUN_PHASE = {'fl': 0.0, 'fr': 0.07, 'hl': 0.5, 'hr': 0.57}
-RUN_DUTY = 0.38          # share of the stride a paw is down
+RUN_DUTY = 0.32          # share of the stride a paw is down
 RUN_LIFT = 0.17
 
 
 def run(ph):
     """One stride of a bounding run at RUN_SPEED, phase 0..2π. The body flexes and stretches; the paws are placed."""
-    f = ph / (2 * math.pi)
-    T = RUN_FRAMES / 30
-    reach = RUN_SPEED * RUN_DUTY * T                      # how far a paw travels back while it is down
     body = add(RUN_BODY,
                hips=(math.sin(ph) * 0.2, 0, 0), chest=(-math.sin(ph) * 0.16, 0, 0),
                root=(math.sin(ph + 0.6) * 0.08, 0, 0), tail2=(math.sin(ph) * 0.12, 0, 0))
-    body['y'] = 0.01 + 0.04 * max(0.0, math.sin(2 * ph - 0.4))
-    feet, turn = {}, {}
-    for leg in K.LEGS:
-        home = K.REST[leg + 'P']
-        u = (f - RUN_PHASE[leg]) % 1.0
-        if u < RUN_DUTY:                                  # down: moving back under the body as it runs on
-            k = u / RUN_DUTY
-            dz, lift, toe = reach / 2 - reach * k, 0.0, 0.0
-        else:                                             # up: swinging forward to come down ahead
-            k = (u - RUN_DUTY) / (1 - RUN_DUTY)
-            dz = -reach / 2 + reach * smooth(k)
-            lift, toe = RUN_LIFT * math.sin(math.pi * k), 0.7 * math.sin(math.pi * k)
-        feet[leg] = Vector((home.x, K.ankle_height() + lift, home.z + dz))
-        turn[leg] = Quaternion((1, 0, 0), toe)
-    return K.solve(body, feet, turn)
+    body['y'] = 0.04 * max(0.0, math.sin(2 * ph - 0.4))
+    return stride(ph, RUN_FRAMES, RUN_SPEED, RUN_PHASE, RUN_DUTY, RUN_LIFT, body, 'run')
+
+
+# the walk: four beats, hind left – front left – hind right – front right; the body rocks a little
+# from side to side over the paw that is down, dips twice a stride, the tail sways the other way
+WALK_SPEED = 1.6          # short legs: a saunter (the game's speeds are cat/motion/pace.ts GAIT_SPEED)
+WALK_FRAMES = 14          # 0.47 s a stride
+WALK_PHASE = {'hl': 0.0, 'fl': 0.25, 'hr': 0.5, 'fr': 0.75}
+WALK_BODY = pose(tail=(0, [(50, 0), (63, 0), (68, 0), (52, 0), (28, 0)]))
+
+
+def walk(ph):
+    """One stride of the walk at WALK_SPEED."""
+    s, c2 = math.sin(ph), math.cos(2 * ph)
+    roll, sway = 0.035 * s, 0.07 * s
+    body = add(WALK_BODY, root=(0.015 * c2, 0, roll), hips=(0, sway, 0), chest=(0, -sway * 0.8, 0),
+               tail1=(0, -0.14 * s, 0), tail4=(0.04 * c2, 0, 0))
+    body['y'] = 0.012 * c2
+    return stride(ph, WALK_FRAMES, WALK_SPEED, WALK_PHASE, 0.6, 0.1, steady_head(body, 0.015 * c2, -sway * 0.8, roll), 'walk')
+
+
+# the stalk: low and slow, nose forward, ears up, tail low behind; each paw set down with care
+SNEAK_SPEED = 0.9
+SNEAK_FRAMES = 27         # 0.9 s a stride
+SNEAK_BODY = pose(
+    y=-0.17, root=(0.08, 0, 0), chest=(0.06, 0, 0), neck=(-0.42, 0, 0), head=(0.1, 0, 0),
+    earL=(-0.25, 0, -0.05), earR=(-0.25, 0, 0.05),
+    tail=(0.08, [(-2, 0), (-6, 0), (-6, 0), (-2, 0), (4, 0)]),
+)
+
+
+def sneak(ph):
+    """One stride of the stalk at SNEAK_SPEED."""
+    s = math.sin(ph)
+    body = add(SNEAK_BODY, root=(0, 0, 0.02 * s), hips=(0, 0.05 * s, 0), chest=(0, -0.04 * s, 0), tail6=(0.1 * math.sin(2 * ph), 0, 0))
+    body['y'] += 0.006 * math.cos(2 * ph)
+    return stride(ph, SNEAK_FRAMES, SNEAK_SPEED, WALK_PHASE, 0.7, 0.07, steady_head(body, 0, -0.04 * s, 0.02 * s), 'sneak')
+
+
+# the trot: diagonal pairs, a springy bounce twice a stride, tail up
+TROT_SPEED = 2.4
+TROT_FRAMES = 12          # 0.4 s a stride
+TROT_PHASE = {'fl': 0.0, 'hr': 0.0, 'fr': 0.5, 'hl': 0.5}
+TROT_BODY = pose(neck=(-0.08, 0, 0), tail=(0, [(55, 0), (70, 0), (75, 0), (60, 0), (35, 0)]))
+
+
+def trot(ph):
+    """One stride of the trot at TROT_SPEED."""
+    s, c2 = math.sin(ph), math.cos(2 * ph)
+    body = add(TROT_BODY, root=(0.02 * c2, 0, 0.02 * s), hips=(0, 0.05 * s, 0), chest=(0, -0.05 * s, 0), tail3=(0.06 * c2, 0, 0))
+    body['y'] = 0.02 * c2
+    return stride(ph, TROT_FRAMES, TROT_SPEED, TROT_PHASE, 0.46, 0.13, steady_head(body, 0.02 * c2, -0.05 * s, 0.02 * s), 'trot')
 
 
 # ---------------------------------------------------------------- transitions

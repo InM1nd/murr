@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { quantizeWeights } from './glb-weights.mjs';
+import { quantizeUVs, quantizeWeights } from './glb-weights.mjs';
+
+describe('16-bit texture coordinates', () => {
+  it('cover 0..1 and stay within half a step', () => {
+    const q = quantizeUVs(new Float32Array([0, 1, 0.5, 0.123456, -0.01, 1.01]));
+    expect(Array.from(q.slice(0, 2))).toEqual([0, 65535]);
+    expect(Math.abs(q[3] / 65535 - 0.123456)).toBeLessThan(0.5 / 65535 + 1e-7);
+    expect(Array.from(q.slice(4))).toEqual([0, 65535]);
+  });
+});
 
 describe('byte skin weights', () => {
   it('every point adds up to exactly 255', () => {

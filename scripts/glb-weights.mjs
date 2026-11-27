@@ -1,7 +1,9 @@
-// Shrinks the skin weights of a .glb: Blender writes them as 32-bit floats, glTF allows bytes
-// (0..255 meaning 0..1), and four weights that add up to one need no more. For the cat that
-// is a quarter of the size of its largest part (spec 01: the phone downloads all of it).
-// The bytes of each point are made to add up to exactly 255, so the skin never swells.
+// Shrinks the mesh data of a .glb (spec 01: the phone downloads all of it, and the offline cache
+// takes files up to 2 MB). Blender writes everything as 32-bit floats; core glTF allows smaller:
+//   - skin weights as bytes (0..255 meaning 0..1): four weights that add up to one need no more.
+//     The bytes of each point are made to add up to exactly 255, so the skin never swells;
+//   - texture coordinates as 16-bit numbers (0..65535 meaning 0..1): on the 2048 atlas a step is
+//     three hundredths of a texel.
 
 import fs from 'node:fs';
 
@@ -21,8 +23,19 @@ export function quantizeWeights(w) {
   return out;
 }
 
-/** Rewrite the .glb in place with byte weights. Returns [size before, size after]. */
-export function packWeights(file) {
+/** Texture coordinates (0..1) → 16-bit numbers. */
+export function quantizeUVs(uv) {
+  const out = new Uint16Array(uv.length);
+  for (let i = 0; i < uv.length; i++) out[i] = Math.round(Math.min(1, Math.max(0, uv[i])) * 65535);
+  return out;
+}
+
+/**
+ * Rewrite the .glb in place with the float accessors of `attribute` replaced by smaller numbers:
+ * `size` floats per element, `quantize` turns them into a typed array of `componentType`.
+ * Returns [size before, size after].
+ */
+function shrink(file, attribute, size, componentType, quantize) {
   const glb = fs.readFileSync(file);
   const jsonLen = glb.readUInt32LE(12);
   const json = JSON.parse(glb.subarray(20, 20 + jsonLen).toString('utf8'));
@@ -31,17 +44,19 @@ export function packWeights(file) {
 
   const replaced = new Map();           // bufferView index → new bytes
   for (const mesh of json.meshes) for (const prim of mesh.primitives) {
-    const idx = prim.attributes.WEIGHTS_0;
+    const idx = prim.attributes[attribute];
     if (idx === undefined) continue;
     const acc = json.accessors[idx];
     if (acc.componentType !== 5126 || replaced.has(acc.bufferView)) continue;
     const view = json.bufferViews[acc.bufferView];
-    if (view.byteStride) throw new Error('interleaved weights are not handled');
-    const floats = new Float32Array(bin.buffer.slice(bin.byteOffset + view.byteOffset + (acc.byteOffset ?? 0), bin.byteOffset + view.byteOffset + (acc.byteOffset ?? 0) + acc.count * 16));
-    replaced.set(acc.bufferView, Buffer.from(quantizeWeights(floats).buffer));
-    acc.componentType = 5121;
+    if (view.byteStride) throw new Error(`interleaved ${attribute} is not handled`);
+    const start = bin.byteOffset + view.byteOffset + (acc.byteOffset ?? 0);
+    const floats = new Float32Array(bin.buffer.slice(start, start + acc.count * size * 4));
+    replaced.set(acc.bufferView, Buffer.from(quantize(floats).buffer));
+    acc.componentType = componentType;
     acc.normalized = true;
     acc.byteOffset = 0;
+    delete acc.min; delete acc.max;
   }
   if (!replaced.size) return [glb.length, glb.length];
 
@@ -70,3 +85,8 @@ export function packWeights(file) {
   fs.writeFileSync(file, out);
   return [glb.length, out.length];
 }
+
+/** Skin weights as bytes. Returns [size before, size after]. */
+export const packWeights = (file) => shrink(file, 'WEIGHTS_0', 4, 5121, quantizeWeights);
+/** Texture coordinates as 16-bit numbers. Returns [size before, size after]. */
+export const packUVs = (file) => shrink(file, 'TEXCOORD_0', 2, 5123, quantizeUVs);
