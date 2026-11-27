@@ -12,11 +12,13 @@ export interface TierSpec {
   fur: number;
   /** Shadow map size; 0 = no real shadows, only soft blobs under things. */
   shadow: 0 | 1024 | 2048;
+  /** The cat's atlas: 2048 (its face is seen close up) or halved to 1024. */
+  atlas: 'full' | 'half';
 }
 export const TIERS: Record<Tier, TierSpec> = {
-  low: { pixel: 1.25, fur: 0, shadow: 0 },
-  mid: { pixel: 1.75, fur: 3, shadow: 1024 },
-  high: { pixel: 2.2, fur: 6, shadow: 2048 },
+  low: { pixel: 1.25, fur: 0, shadow: 0, atlas: 'half' },
+  mid: { pixel: 1.75, fur: 3, shadow: 1024, atlas: 'full' },
+  high: { pixel: 2.2, fur: 6, shadow: 2048, atlas: 'full' },
 };
 const ORDER: Tier[] = ['low', 'mid', 'high'];
 

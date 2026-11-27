@@ -7,7 +7,8 @@
 
 import * as THREE from 'three';
 import type { ActLook } from './cat/activity';
-import { Cat3D, type PoseName } from './cat3d';
+import { Cat3D, SHADOW_LAYER, type PoseName } from './cat3d';
+import { mergeStatic } from './scene/merge';
 import { bowlFromModel, makeBed, makeBowl, makeLamp, makeLitter, makePicture, makePlant, makePost, makeRug, makeShelf, makeToys, type Bowl, type Lamp, type Litter } from './props3d';
 import { findPath, pathLength, type Obstacle, type Pt } from './scene/nav';
 import { QualityGovernor, TIERS, type QualitySetting, type Tier } from './scene/quality';
@@ -236,6 +237,7 @@ export class Cat3DView {
       s.castShadow = true;
       Object.assign(s.shadow.camera, { left: -5.5, right: 5.5, top: 6.5, bottom: -6.5, near: 1, far: 30 });
       s.shadow.camera.updateProjectionMatrix();
+      s.shadow.camera.layers.enable(SHADOW_LAYER);   // the cat's light copy throws the cat's shadow
       s.shadow.bias = -0.0006; s.shadow.normalBias = 0.03;
       s.target.position.set(0, 0, -2.4);
 
@@ -281,21 +283,22 @@ export class Cat3DView {
       this.furniture.add(h);
       if (slot.on === 'floor' && slot.r > 0) this.blob(slot, slot.r * 1.25, slot.r * 1.05);
     };
-    if (slots.rug) put('rug', makeRug());
+    // stand-ins whose parts never change are baked into a few meshes (scene/merge.ts); bowl, litter and lamp are not
+    if (slots.rug) put('rug', mergeStatic(makeRug()));
     // a model built in Blender when there is one, the stand-in until it has loaded (or if it is missing)
     const again = () => { this.furnished = null; };
     if (slots.bowl) {
       const model = propModel('bowl', again);
       put('bowl', (this.bowl = model ? bowlFromModel(model) : makeBowl()).group, model ? 1 : 0.72);
     }
-    if (slots.bed) { const bed = makeBed(); put('bed', bed.group, 0.92); this.bedLift = bed.lift * 0.92; }
+    if (slots.bed) { const bed = makeBed(); put('bed', mergeStatic(bed.group), 0.92); this.bedLift = bed.lift * 0.92; }
     if (slots.litter) put('litter', (this.litter = makeLitter()).group, 0.9);
     if (slots.lamp) put('lamp', (this.lamp = makeLamp()).group);
-    if (slots.plant) put('plant', makePlant());
-    if (slots.tree) put('tree', makePost());
-    if (slots.toys) put('toys', makeToys());
-    if (slots.shelf) put('shelf', makeShelf());
-    if (slots.picture) put('picture', makePicture());
+    if (slots.plant) put('plant', mergeStatic(makePlant()));
+    if (slots.tree) put('tree', mergeStatic(makePost()));
+    if (slots.toys) put('toys', mergeStatic(makeToys()));
+    if (slots.shelf) put('shelf', mergeStatic(makeShelf()));
+    if (slots.picture) put('picture', mergeStatic(makePicture()));
     this.obstacles = obstaclesOf(slots);
     this.lightKey = '';                 // the new lamp needs to be told whether it is on
     this.applyTier(this.quality.tier);
@@ -309,6 +312,7 @@ export class Cat3DView {
   private applyTier(tier: Tier) {
     const q = TIERS[tier];
     this.cat.setFur(q.fur);
+    this.cat.setAtlasSize(q.atlas);
     const real = q.shadow > 0;
     this.sun.castShadow = real;
     if (real && this.sun.shadow.mapSize.x !== q.shadow) {

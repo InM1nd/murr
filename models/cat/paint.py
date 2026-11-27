@@ -501,16 +501,19 @@ def game_info(marks, tail_m, join):
     }
 
 
-def export(ob, path, arm):
+def export(ob, path, arm, extra=()):
     """
     The cat for the game: the mesh (positions, normals, the atlas UVs, the tail mark as _tail:
     1 + distance along the tail, 0 on the body), its skeleton and skin weights, and every clip
-    as a glTF animation of its own.
+    as a glTF animation of its own. `extra`: more meshes on the same skeleton (the light copy).
     """
-    ob.data.materials.clear()
-    ob.data.attributes['tail'].name = '_tail'
+    meshes = [ob, *extra]
+    for m in meshes:
+        m.data.materials.clear()
+        if 'tail' in m.data.attributes:
+            m.data.attributes['tail'].name = '_tail'
     for o in bpy.context.scene.objects:
-        o.select_set(o is ob or o is arm)
+        o.select_set(o in meshes or o is arm)
     bpy.context.view_layer.objects.active = arm
     os.makedirs(os.path.dirname(path), exist_ok=True)
     bpy.ops.export_scene.gltf(
@@ -520,7 +523,9 @@ def export(ob, path, arm):
         export_skins=True, export_def_bones=False,
         export_animations=True, export_animation_mode='ACTIONS', export_anim_slide_to_zero=True,
     )
-    ob.data.attributes['_tail'].name = 'tail'
+    for m in meshes:
+        if '_tail' in m.data.attributes:
+            m.data.attributes['_tail'].name = 'tail'
 
 
 def save_png(atlas, path):

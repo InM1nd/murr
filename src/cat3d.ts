@@ -11,17 +11,24 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createClipPlayer, type ClipPlayer } from './cat/clips';
 import { createLegs, type Legs } from './cat/motion/legs';
 import { delayFor } from './cat/motion/overlap';
 import { createSecondary } from './cat/motion/secondary';
 import { transitionFor } from './cat/motion/transitions';
-import { jawMask, weld } from './cat/mesh';
+import { creaseShade, jawMask, nearestValues, weld } from './cat/mesh';
 import { BONES, FALLBACK, POSES, type Pose, type PoseName, type Rot } from './cat/poses';
 import { fallbackRig } from './cat/rig-fallback';
 import { FRAG, VERT } from './cat/shader';
 
 export { POSES, type PoseName };
+
+/**
+ * The layer of things that only throw shadows and are not drawn: the cat's light copy stands in
+ * for the full cat in the shadow map. The shadow-casting light must see this layer as well as 0.
+ */
+export const SHADOW_LAYER = 1;
 
 /** What the cat build writes next to the mesh (game space: y up, z towards the nose). */
 interface CatInfo {
@@ -103,6 +110,8 @@ export class Cat3D {
   /** How long a hop lasts (s; the jump clip's length), and the share of it the cat is off the floor (cat.json). */
   private jumpDur = 1 / 2.2; private jumpAir: [number, number] = [0, 1];
   private squash = -1;
+  private atlasFull: THREE.Texture | null = null;
+  private atlasHalf: THREE.Texture | null = null;
   /** Targets, eased every frame. half = drowsy lids, pupil = 0.6 (slit) … 1.35 (wide). */
   eyes = { closed: 0, happy: 0, angry: 0, half: 0, pupil: 1 };
   private eyesNow = { closed: 0, happy: 0, angry: 0, half: 0, pupil: 1 };
@@ -120,15 +129,20 @@ export class Cat3D {
     atlas.colorSpace = THREE.NoColorSpace;
     atlas.flipY = false;
     atlas.anisotropy = 4;
-    let src: THREE.Mesh | null = null;
-    gltf.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh && !src) src = o as THREE.Mesh; });
+    // the cat, and its light copy for the fur and the shadow (models/cat/rig.py), if the build made one
+    let src: THREE.Mesh | null = null, light: THREE.Mesh | null = null;
+    gltf.scene.traverse((o) => {
+      if (!(o as THREE.Mesh).isMesh) return;
+      if (o.name === 'cat_light') light = o as THREE.Mesh;
+      else src ??= o as THREE.Mesh;
+    });
     if (!src) throw new Error('no mesh in model');
     const mesh = src as THREE.Mesh | THREE.SkinnedMesh;
     const rigged = 'skeleton' in mesh && mesh.skeleton && gltf.animations.length
       ? { skeleton: mesh.skeleton, bindMatrix: mesh.bindMatrix, clips: gltf.animations }
       : null;
     const cat = new Cat3D();
-    cat.build(rigged ? mesh.geometry : mesh.geometry.clone(), info, atlas, opts, rigged);
+    cat.build(rigged ? mesh.geometry : mesh.geometry.clone(), info, atlas, opts, rigged, rigged && light ? (light as THREE.Mesh).geometry : null);
     return cat;
   }
 
@@ -136,7 +150,7 @@ export class Cat3D {
   get hasClips() { return this.clips !== null; }
 
   // ------------------------------------------------------------------ build
-  private build(geo: THREE.BufferGeometry, info: CatInfo, atlas: THREE.Texture, opts: Cat3DOptions, rigged: Rigged | null) {
+  private build(geo: THREE.BufferGeometry, info: CatInfo, atlas: THREE.Texture, opts: Cat3DOptions, rigged: Rigged | null, lightGeo: THREE.BufferGeometry | null = null) {
     // (the normals come with the mesh: recomputing them would crease the shading along the atlas seams)
     geo.computeBoundingBox();
     if (!rigged) { geo.translate(0, -geo.boundingBox!.min.y, 0); geo.computeBoundingBox(); }   // paws on y = 0 (the built cat already stands there)
@@ -177,6 +191,7 @@ export class Cat3D {
       }
     }
     const uvPerUnit = Math.sqrt(areaUV / Math.max(area3, 1e-6));
+    this.atlasFull = atlas;
     this.material = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG,
       uniforms: {
@@ -208,42 +223,29 @@ export class Cat3D {
     }
     for (let k = 1; this.bones[`tail${k}`]; k++) this.tails.push(this.bones[`tail${k}`]);
 
-    // ---- depth cue: how deep each point sits in a crease. Compare the surface with a
-    // heavily smoothed copy of itself; where the smooth copy bulges out past the real
-    // surface, that point is in a fold (neck, between the legs, ear roots) and gets shade.
-    {
-      let sm = Float32Array.from(pos.array as Float32Array);
-      for (let it = 0; it < 14; it++) {
-        const next = Float32Array.from(sm);
-        for (const i of roots) {
-          const ns = nbr[i];
-          if (!ns.length) continue;
-          let x = 0, y = 0, z = 0;
-          for (const j of ns) { x += sm[j * 3]; y += sm[j * 3 + 1]; z += sm[j * 3 + 2]; }
-          next[i * 3] = (sm[i * 3] + x / ns.length) / 2; next[i * 3 + 1] = (sm[i * 3 + 1] + y / ns.length) / 2; next[i * 3 + 2] = (sm[i * 3 + 2] + z / ns.length) / 2;
-        }
-        sm = next;
-      }
-      let ao = new Float32Array(n);
-      for (const i of roots) {
-        const depth = (sm[i * 3] - pos.getX(i)) * nrm.getX(i) + (sm[i * 3 + 1] - pos.getY(i)) * nrm.getY(i) + (sm[i * 3 + 2] - pos.getZ(i)) * nrm.getZ(i);
-        ao[i] = 1 - clamp(depth / 0.035, 0, 1) * 0.5;
-      }
-      for (let it = 0; it < 3; it++) {
-        const next = Float32Array.from(ao);
-        for (const i of roots) { let s = ao[i]; for (const j of nbr[i]) s += ao[j]; next[i] = s / (nbr[i].length + 1); }
-        ao = next;
-      }
-      for (let i = 0; i < n; i++) ao[i] = ao[canon[i]];
-      geo.setAttribute('ao', new THREE.Float32BufferAttribute(ao, 1));
+    // ---- depth cue: shade in the creases (neck, between the legs, ear roots); the light copy takes it from the full mesh
+    const ao = creaseShade(pos.array as Float32Array, nrm.array as Float32Array, { canon, nbr });
+    geo.setAttribute('ao', new THREE.Float32BufferAttribute(ao, 1));
+    if (lightGeo) {
+      const lp = lightGeo.getAttribute('position') as THREE.BufferAttribute;
+      lightGeo.setAttribute('ao', new THREE.Float32BufferAttribute(nearestValues(pos.array as Float32Array, ao, lp.array as Float32Array, 0.03), 1));
     }
 
     const mesh = new THREE.SkinnedMesh(geo, this.material);
     mesh.add(this.bones.root);
     mesh.bind(skeleton, bindMatrix);
     mesh.frustumCulled = false;
-    mesh.castShadow = true;          // only the body: the fur shells and whiskers throw none
     this.group.add(mesh);
+    // the shadow: thrown by the light copy where there is one (on a layer only the light sees), else by the
+    // body itself; the fur shells and whiskers throw none
+    if (lightGeo) {
+      const caster = new THREE.SkinnedMesh(lightGeo, this.material);
+      caster.bind(skeleton, mesh.bindMatrix);
+      caster.frustumCulled = false;
+      caster.castShadow = true;
+      caster.layers.set(SHADOW_LAYER);
+      this.group.add(caster);
+    } else mesh.castShadow = true;
     mesh.updateMatrixWorld(true);
     for (const [name, b] of Object.entries(this.bones)) this.rest[name] = b.getWorldPosition(new THREE.Vector3());
     if (rigged) {
@@ -270,6 +272,7 @@ export class Cat3D {
         const pivot = new THREE.Vector3(0.17 * side, H * 0.608, surfaceZ(0.17 * side, H * 0.608) - 0.03);
         const g = new THREE.Group();
         g.position.copy(pivot).sub(this.rest.head);
+        const tubes: THREE.BufferGeometry[] = [];
         for (const [bx, by, dx, dy2, dz] of defs) {
           const root = new THREE.Vector3(bx * side, H * by, surfaceZ(bx * side, H * by) - 0.02).sub(pivot);
           const tipP = root.clone().add(new THREE.Vector3(dx * side, dy2, dz));
@@ -287,14 +290,16 @@ export class Cat3D {
               tp.setXYZ(k, q.x, q.y, q.z);
             }
           }
-          g.add(new THREE.Mesh(tube, mat));
+          tubes.push(tube);
         }
+        g.add(new THREE.Mesh(mergeGeometries(tubes), mat));      // one side's whiskers: one draw
         this.bones.head.add(g);
         this.whiskers.push(g);
       }
     }
 
-    // ---- fur: a few translucent shells give the silhouette a felted fuzz
+    // ---- fur: a few translucent shells give the silhouette a felted fuzz. Fur shows only along the
+    // outline, so the shells are the light copy: drawn once per shell, the full mesh would cost the most
     const shells = opts.shells ?? 0;
     for (let s = 1; s <= shells; s++) {
       const m = this.material.clone();
@@ -302,7 +307,7 @@ export class Cat3D {
       m.uniforms.uShell = { value: (s / shells) * FUR_DEPTH };
       m.uniforms.uShellT = { value: s / shells };
       m.transparent = true; m.depthWrite = false;
-      const sm = new THREE.SkinnedMesh(geo, m);
+      const sm = new THREE.SkinnedMesh(lightGeo ?? geo, m);
       sm.bind(skeleton, mesh.bindMatrix);
       sm.frustumCulled = false; sm.renderOrder = s;
       this.group.add(sm);
@@ -320,6 +325,27 @@ export class Cat3D {
     this.shells.forEach((m, i) => { m.visible = Math.round(((i + 1) * layers) / n) !== Math.round((i * layers) / n); });
   }
   setTint(r: number, g: number, b: number) { this.eachMaterial((m) => (m.uniforms.uTint.value as THREE.Color).setRGB(r, g, b)); }
+  /**
+   * Paint with the atlas at full size (2048) or halved (1024, the low tier: a quarter of the
+   * video memory). The half-size copy is made from the loaded picture, so nothing more is
+   * downloaded; the one not in use is freed from the video memory.
+   */
+  setAtlasSize(size: 'full' | 'half') {
+    const full = this.atlasFull!;
+    if (size === 'half' && !this.atlasHalf) {
+      const img = full.image as HTMLImageElement | ImageBitmap;
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.floor(img.width / 2)); c.height = Math.max(1, Math.floor(img.height / 2));
+      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = full.colorSpace; t.flipY = full.flipY; t.anisotropy = full.anisotropy;
+      this.atlasHalf = t;
+    }
+    const use = size === 'half' ? this.atlasHalf! : full, drop = size === 'half' ? full : this.atlasHalf;
+    if (this.material.uniforms.tAtlas.value === use) return;
+    this.eachMaterial((m) => { m.uniforms.tAtlas.value = use; });
+    drop?.dispose();
+  }
 
   // ------------------------------------------------------------------ control
   setPose(name: PoseName, seconds = 0.6) {

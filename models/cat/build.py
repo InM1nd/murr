@@ -122,6 +122,9 @@ scene, cam, sun, cat, kept = from_cache() if 'rig' in args else repair_and_paint
 
 arm, report = rig.build(cat, kept['marks'], kept['tail'])
 print(f'CAT rig: {report}')
+light, report = rig.light_copy(cat, arm)
+light.hide_render = True                  # not in the pictures: they show the full cat
+print(f'CAT {report}')
 print(f'CAT clips: {clips.add_all(arm)}')
 painted = paint.textured(ATLAS)
 for name in clips.CLIPS:
@@ -132,7 +135,7 @@ clips.reset(arm)
 
 # for the game: the mesh with its skeleton and clips, the atlas (made a .webp by scripts/models.mjs) and what it needs to know
 GAME = os.path.join(common.ROOT, 'public', 'models')
-paint.export(cat, os.path.join(GAME, 'cat.glb'), arm)
+paint.export(cat, os.path.join(GAME, 'cat.glb'), arm, extra=[light])
 with open(os.path.join(GAME, 'cat.json'), 'w') as f:
     json.dump({**paint.game_info(kept['marks'], kept['tail'], kept['join']), 'clips': clips.INFO}, f, indent=2)
     f.write('\n')

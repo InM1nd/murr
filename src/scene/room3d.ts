@@ -3,6 +3,7 @@
 // code for now; real textures replace them later (docs/specs/06-customization.md).
 
 import * as THREE from 'three';
+import { mergeStatic } from './merge';
 import { ROOM, SLOTS } from './slots';
 
 export type Tod = 'day' | 'eve' | 'night';
@@ -158,7 +159,10 @@ export function buildRoom(): Room3D {
     m.position.set(x, 0.13, z);
     return m;
   };
-  group.add(floor, ...walls, skirt(HW * 2, 0.08, 0, back + 0.04), skirt(0.08, depth, HW - 0.04, back + depth / 2), skirt(0.08, depth, -HW + 0.04, back + depth / 2));
+  // the skirting and the window frame are each baked into one mesh: a draw (and a shadow draw) per bar adds up (merge.ts)
+  const skirting = new THREE.Group();
+  skirting.add(skirt(HW * 2, 0.08, 0, back + 0.04), skirt(0.08, depth, HW - 0.04, back + depth / 2), skirt(0.08, depth, -HW + 0.04, back + depth / 2));
+  group.add(floor, ...walls, mergeStatic(skirting));
 
   // ---- the window: a frame on the back wall, the view behind the glass, a sill for the cat
   const win = SLOTS.window, WW = 1.9, WHt = 2.6, T = 0.13;
@@ -176,11 +180,13 @@ export function buildRoom(): Room3D {
     m.castShadow = true;
     return m;
   };
-  group.add(glass,
+  const frame = new THREE.Group();
+  frame.add(
     bar(WW + T * 2, T, 0, WHt / 2 + T / 2), bar(WW + T * 2, T, 0, -WHt / 2 - T / 2),
     bar(T, WHt, -WW / 2 - T / 2, 0), bar(T, WHt, WW / 2 + T / 2, 0),
     bar(0.07, WHt, 0, 0, 0.09), bar(WW, 0.07, 0, 0.1, 0.09),
     bar(WW + 0.6, 0.1, 0, -WHt / 2 - T - 0.05, 0.5));
+  group.add(glass, mergeStatic(frame));
 
   // ---- daylight lying on the floor in the shape of the window
   const patch = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 3.1), new THREE.MeshBasicMaterial({ map: textureOf(lightPatch()), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));

@@ -107,13 +107,13 @@ def build(cat, marks, tail_m):
         o.select_set(o is cat or o is arm)
     bpy.context.view_layer.objects.active = arm
     bpy.ops.object.parent_set(type='ARMATURE_AUTO')
-    report = fix_weights(cat, arm)
+    report = fix_weights(cat, arm, marks['H'])
 
     upright(arm)
     return arm, report
 
 
-def fix_weights(cat, arm):
+def fix_weights(cat, arm, H):
     """
     Clean up what the heat left: points no bone reached go to the nearest bone; every point
     keeps its four strongest bones (all a game engine takes) and its weights add up to one.
@@ -136,10 +136,80 @@ def fix_weights(cat, arm):
             grp = cat.vertex_groups.get(name) or cat.vertex_groups.new(name=name)
             grp.add([v.index], 1.0, 'REPLACE')
             orphans += 1
+    moved = fade_leg_tops(cat, H)
     common.only(cat)
     bpy.ops.object.vertex_group_limit_total(group_select_mode='ALL', limit=4)
     bpy.ops.object.vertex_group_normalize_all(group_select_mode='ALL', lock_active=False)
-    return f'{len(bones)} bones weighted, {orphans} points no bone reached given to the nearest'
+    return f'{len(bones)} bones weighted, {orphans} points no bone reached given to the nearest, {moved} points over the legs given back to the body'
+
+
+# The heat lets each upper leg reach far up the body: the upper arm over the shoulder blade, the
+# thigh over the haunch. When the leg swings (sitting, the front legs stand under a body leaning
+# back) that skin turns with the leg and folds, and the first stripe behind the head broke into a
+# zigzag (checked: with the upper arms straight the stripe is straight; with the neck straight
+# it is not). Above the top of the leg its weight fades out, handed to the body bone it hangs
+# from, so the body above a leg follows the body and only bends gently into the leg.
+LEG_TOP_FADE = (0.33, 0.43)         # from … to, × the cat's height: the upper leg's weight goes from whole to none
+
+
+def fade_leg_tops(cat, H):
+    """Hand each upper leg's weight above LEG_TOP_FADE to the bone it hangs from. Returns how many points changed."""
+    lo, hi = LEG_TOP_FADE[0] * H, LEG_TOP_FADE[1] * H
+    groups = cat.vertex_groups
+    moved = 0
+    for leg, body in (('flU', 'chest'), ('frU', 'chest'), ('hlU', 'hips'), ('hrU', 'hips')):
+        if leg not in groups or body not in groups:
+            continue
+        g_leg, g_body = groups[leg], groups[body]
+        for v in cat.data.vertices:
+            z = v.co.z
+            if z <= lo:
+                continue
+            w = next((g.weight for g in v.groups if g.group == g_leg.index), 0.0)
+            if w <= 0:
+                continue
+            k = min(1.0, (z - lo) / (hi - lo))
+            k = k * k * (3 - 2 * k)
+            give = w * k
+            have = next((g.weight for g in v.groups if g.group == g_body.index), 0.0)
+            g_leg.add([v.index], w - give, 'REPLACE')
+            g_body.add([v.index], have + give, 'REPLACE')
+            moved += 1
+    return moved
+
+
+LIGHT_TRIANGLES = 10000
+
+
+def light_copy(cat, arm):
+    """
+    A light copy of the weighted cat (about LIGHT_TRIANGLES triangles) on the same skeleton, for
+    what does not need the full mesh: the fur shells, which only show along the outline, and the
+    shadow. Drawn once per shell and once for the shadow, the full 41 thousand triangles would
+    put the cat alone over the scene's budget (spec 01). Simplified by collapsing edges, keeping
+    the atlas seams; the skin weights are carried over and cleaned up as the full mesh's are.
+    Returns the copy (named cat_light).
+    """
+    light = cat.copy()
+    light.data = cat.data.copy()
+    light.name = light.data.name = 'cat_light'
+    bpy.context.scene.collection.objects.link(light)
+    for m in list(light.modifiers):
+        if m.type == 'ARMATURE':
+            light.modifiers.remove(m)
+    tris = sum(len(p.vertices) - 2 for p in light.data.polygons)
+    dec = light.modifiers.new('light', 'DECIMATE')
+    dec.decimate_type = 'COLLAPSE'
+    dec.ratio = min(1.0, LIGHT_TRIANGLES / tris)
+    dec.delimit = {'UV'}
+    common.only(light)
+    bpy.ops.object.modifier_apply(modifier=dec.name)
+    skin = light.modifiers.new('rig', 'ARMATURE')
+    skin.object = arm
+    bpy.ops.object.vertex_group_limit_total(group_select_mode='ALL', limit=4)
+    bpy.ops.object.vertex_group_normalize_all(group_select_mode='ALL', lock_active=False)
+    after = sum(len(p.vertices) - 2 for p in light.data.polygons)
+    return light, f'light copy for fur and shadow: {after} triangles (of {tris})'
 
 
 def upright(arm):
