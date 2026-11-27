@@ -35,7 +35,7 @@ interface CatInfo {
   face: [number, number, number];
   eyes: Array<{ u: number; v: number; rx: number; ry: number; lids: Array<[number, number, number]> }>;
   /** about the clips: the speed (units / s) the run was made for */
-  clips?: { run?: { speed: number } };
+  clips?: { run?: { speed: number }; jump?: { air: [number, number] } };
 }
 
 /** The skeleton and clips that came in cat.glb. */
@@ -100,6 +100,8 @@ export class Cat3D {
   private blinkAt = 2; private blinkT = -1;
   private earAt = 3; private earT = -1; private earSide = 1;
   private jump = -1; private jumpDir = 0;
+  /** How long a hop lasts (s; the jump clip's length), and the share of it the cat is off the floor (cat.json). */
+  private jumpDur = 1 / 2.2; private jumpAir: [number, number] = [0, 1];
   private squash = -1;
   /** Targets, eased every frame. half = drowsy lids, pupil = 0.6 (slit) … 1.35 (wide). */
   eyes = { closed: 0, happy: 0, angry: 0, half: 0, pupil: 1 };
@@ -247,6 +249,8 @@ export class Cat3D {
     if (rigged) {
       this.clips = createClipPlayer(rigged.clips, skeleton.bones);
       this.runSpeed = info.clips?.run?.speed ?? this.runSpeed;
+      this.jumpDur = this.clips.duration('jump') || this.jumpDur;
+      this.jumpAir = info.clips?.jump?.air ?? this.jumpAir;
       this.legs = createLegs(this.group, this.bones, this.rest);
     }
 
@@ -462,9 +466,11 @@ export class Cat3D {
     // hop / pounce and squash
     let hop = 0;
     if (this.jump >= 0) {
-      this.jump += dt * 2.2;
+      this.jump += dt / this.jumpDur;
       const j = Math.min(this.jump, 1);
-      jx = Math.sin(j * Math.PI) * 0.3 * this.jumpDir;
+      // out to the side and back only while all four paws are off the floor, so planted paws never slide
+      const [a0, a1] = this.jumpAir, air = clamp((j - a0) / (a1 - a0), 0, 1);
+      jx = Math.sin(air * Math.PI) * 0.3 * this.jumpDir;
       hop = Math.min(1, j / 0.12, (1 - j) / 0.12);          // the clip's weight: in and out quickly, so no pose snaps
       if (!this.clips) {
         y += Math.sin(j * Math.PI) * 0.42;
@@ -484,7 +490,7 @@ export class Cat3D {
 
     // follow-through: the head turns ahead, the body leans, tail and ears lag and settle, the weight shifts
     this.group.getWorldPosition(this.v1);
-    const moved = this.hadPos ? Math.hypot(this.v1.x - this.lastPos.x, this.v1.z - this.lastPos.z) / dt : 0;
+    const moved = this.hadPos && dt > 0 ? Math.hypot(this.v1.x - this.lastPos.x, this.v1.z - this.lastPos.z) / dt : 0;
     this.speed += (moved - this.speed) * (1 - Math.exp(-dt * 10));
     this.lastPos.copy(this.v1); this.hadPos = true;
     this.secondary(L, { dt, yaw: this.yaw, yawTarget: this.yawTarget, speed: this.speed, tails: this.tails.map((b) => b.name), still: lying });

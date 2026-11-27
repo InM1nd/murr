@@ -10,7 +10,8 @@ from mathutils import Quaternion, Vector
 
 import kinematics
 import moves
-from poses import ANGRY, BOW, EAT, LIE, SIT, SLEEP, STAND, WATCH, beg, groom, jump, scratch, stretch, walk
+import poses
+from poses import ANGRY, BOW, EAT, LIE, SIT, SLEEP, STAND, WATCH, beg, groom, scratch, stretch, walk
 
 FPS = 30
 
@@ -21,16 +22,17 @@ CLIPS = {
     'stand': STAND, 'sit': SIT, 'lie': LIE, 'eat': EAT, 'bow': BOW, 'angry': ANGRY,
     'sleep': SLEEP, 'watch': WATCH,
     'walk': (18, walk), 'run': (moves.RUN_FRAMES, moves.run), 'groom': (36, groom), 'beg': (60, beg), 'scratch': (16, scratch),
-    'stretch': (81, stretch, 't'), 'jump': (18, jump, 't'),
+    'stretch': (81, stretch, 't'), 'jump': (moves.JUMP_FRAMES, moves.jump, 't'),
     **{name: (frames, fn, 't') for name, (frames, fn) in moves.TRANSITIONS.items()},
 }
 
 # for the pictures: which frames of each clip to show (the first is clip-<name>-*, then clip-<name>2-*, …)
-SHOW = {'walk': [4], 'run': [3, 8], 'groom': [6], 'beg': [15], 'scratch': [4], 'jump': [9], 'stretch': [25, 58],
+SHOW = {'walk': [4], 'run': [3, 8], 'groom': [6], 'beg': [15], 'scratch': [4], 'jump': [5, 8, 12, 16], 'stretch': [25, 58],
         'sitdown': [10], 'standup': [8], 'liedown': [14], 'getup': [10], 'sit2lie': [12], 'lie2sit': [12], 'curlup': [16, 32], 'uncurl': [10, 22]}
 
-# what the game needs to know about the clips (written to cat.json): the speed the run was made for
-INFO = {'run': {'speed': moves.RUN_SPEED}}
+# what the game needs to know about the clips (written to cat.json): the speed the run was made for,
+# and the share of the jump the cat is off the floor (the game moves it sideways only then)
+INFO = {'run': {'speed': moves.RUN_SPEED}, 'jump': {'air': moves.JUMP_AIR}}
 
 
 def frames_to_show(name):
@@ -51,6 +53,7 @@ def add_all(arm):
     """Key every clip into an action of its own. Returns a line for the build log."""
     bpy.context.scene.render.fps = FPS
     kinematics.load(arm)                  # the rest skeleton the leg rules of moves.py work on
+    poses.plant(kinematics)               # the standing poses' paws on the floor
     arm.animation_data_create()
     made = []
     for name, spec in CLIPS.items():
@@ -67,7 +70,18 @@ def add_all(arm):
         made.append(name)
     arm.animation_data.action = None
     reset(arm)
-    return f'{len(made)} clips: ' + ', '.join(made)
+    return f'{len(made)} clips: ' + ', '.join(made) + '\nCAT paws above the floor in still poses: ' + paws_report()
+
+
+def paws_report():
+    """For each still pose: how far each paw's ankle is above (+) or below (-) where it stands on the floor, in cm of a 1-unit cat."""
+    floor = kinematics.ankle_height()
+    out = []
+    for name, spec in CLIPS.items():
+        if isinstance(spec, dict):
+            at = kinematics.paws(spec)
+            out.append(name + ' ' + ' '.join(f'{(at[leg].y - floor) * 100:+.0f}' for leg in kinematics.LEGS))
+    return ', '.join(out)
 
 
 def show(arm, name, frame):

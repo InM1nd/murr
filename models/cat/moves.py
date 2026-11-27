@@ -7,14 +7,15 @@
 #                 by part (the end that leads first, the head, ears and tail last), the paws stay
 #                 on the floor and only shift when they must, and each clip starts exactly in the
 #                 pose it leaves and ends exactly in the pose it reaches, so the game can hand over
-#                 to the still pose with no jump.
+#                 to the still pose with no jump;
+#   jump        — the pounce: a crouch first, paws planted until they push off, a real arc.
 
 import math
 
 from mathutils import Quaternion, Vector
 
 import kinematics as K
-from poses import LIE, SIT, SLEEP, STAND, add, pose
+from poses import LIE, SIT, SLEEP, STAND, add, pose, sequence
 
 RUN_SPEED = 3.4          # cat units per second; the game runs at this speed (cat3dview.ts RUN_SPEED)
 RUN_FRAMES = 12          # one stride, at 30 frames a second: 0.4 s
@@ -65,9 +66,9 @@ def run(ph):
 # ---------------------------------------------------------------- transitions
 
 # how late each part starts (a share of the move): the hind end leading, or the front end
-REAR_FIRST = {'root': 0, 'hips': 0, 'hl': 0, 'hr': 0, 'chest': 0.14, 'fl': 0.14, 'fr': 0.14,
+REAR_FIRST = {'root': 0, 'hips': 0, 'loin': 0.03, 'hl': 0, 'hr': 0, 'ribs': 0.08, 'chest': 0.14, 'fl': 0.14, 'fr': 0.14,
               'neck': 0.24, 'head': 0.32, 'ear': 0.38, 'tail': 0.1}
-FRONT_FIRST = {'chest': 0, 'fl': 0, 'fr': 0, 'neck': 0.06, 'head': 0.12, 'root': 0.1, 'hips': 0.18,
+FRONT_FIRST = {'chest': 0, 'ribs': 0.04, 'fl': 0, 'fr': 0, 'neck': 0.06, 'head': 0.12, 'root': 0.1, 'loin': 0.14, 'hips': 0.18,
                'hl': 0.2, 'hr': 0.2, 'ear': 0.3, 'tail': 0.14}
 
 
@@ -76,7 +77,7 @@ def delay(order, bone):
         return min(0.45, order['tail'] + int(bone[4:]) * 0.035)
     if bone.startswith('ear'):
         return order['ear']
-    return order.get(bone[:2], order.get(bone, 0.1))
+    return order.get(bone, order.get(bone[:2], 0.1))
 
 
 def blend(a, b, t, order):
@@ -131,6 +132,91 @@ sit2lie = lambda t: transition(SIT, LIE, t, FRONT_FIRST)        # the front paws
 lie2sit = lambda t: transition(LIE, SIT, t, FRONT_FIRST)
 curlup = then(liedown, lambda t: blend(LIE, SLEEP, t, REAR_FIRST), 0.55)
 uncurl = then(lambda t: blend(SLEEP, LIE, t, FRONT_FIRST), getup, 0.4)
+
+# ---------------------------------------------------------------- jump
+
+# The pounce, in place: the cat gathers itself low (the anticipation), the front paws leave first
+# and the hind legs push until they are straight, it flies up with the front legs reaching and the
+# hind ones trailing, comes down front paws first with the hind legs tucked under, and the landing
+# sinks into the legs before it stands. While a paw is down it stays on its spot (the leg rules
+# bend the leg over it); in the air the legs follow the poses below.
+JUMP_FRAMES = 24         # 0.8 s
+# when each pair of paws leaves the floor and comes down again (shares of the jump)
+JUMP_OFF = {'f': 0.30, 'h': 0.38}
+JUMP_ON = {'f': 0.68, 'h': 0.76}
+JUMP_AIR = [JUMP_OFF['h'], JUMP_ON['f']]       # all four paws off the floor
+
+_CROUCH = pose(
+    z=-0.05,
+    root=(0.12, 0, 0), hips=(-0.12, 0, 0), chest=(0.06, 0, 0), neck=(-0.45, 0, 0), head=(0.1, 0, 0),
+    earL=(-0.25, 0, 0.1), earR=(-0.25, 0, -0.1),
+    tail=(0.12, [(-5, 0), (-10, 0), (-8, 0), (0, 0), (12, 0)]),
+)
+_PUSH = pose(       # rearing up off the hind legs, the front legs already reaching
+    z=0.04,
+    root=(-0.42, 0, 0), hips=(0.12, 0, 0), chest=(-0.15, 0, 0), neck=(-0.15, 0, 0),
+    flU=(-1.5, 0, 0.05), frU=(-1.5, 0, -0.05), flL=(0.6, 0, 0), frL=(0.6, 0, 0), flP=(0.4, 0, 0), frP=(0.4, 0, 0),
+    earL=(0.15, 0, 0), earR=(0.15, 0, 0),
+    tail=(-0.42, [(0, 0), (4, 0), (8, 0), (8, 0), (4, 0)]),
+)
+_APEX = pose(       # stretched out: front legs ahead, hind legs trailing, toes pointed
+    z=0.12,
+    root=(-0.05, 0, 0), hips=(-0.15, 0, 0), neck=(-0.1, 0, 0),
+    flU=(-1.25, 0, 0.05), frU=(-1.25, 0, -0.05), flL=(0.35, 0, 0), frL=(0.35, 0, 0), flP=(0.3, 0, 0), frP=(0.3, 0, 0),
+    hlU=(0.75, 0, 0), hrU=(0.75, 0, 0), hlL=(0.1, 0, 0), hrL=(0.1, 0, 0), hlP=(0.6, 0, 0), hrP=(0.6, 0, 0),
+    earL=(0.25, 0, 0), earR=(0.25, 0, 0),
+    tail=(-0.05, [(5, 0), (8, 0), (10, 0), (10, 0), (8, 0)]),
+)
+_REACH = pose(      # coming down: nose down, front legs straight to the floor, hind legs tucked under
+    z=0.08,
+    root=(0.35, 0, 0), hips=(0.2, 0, 0), chest=(0.05, 0, 0), neck=(-0.5, 0, 0),
+    flU=(-0.55, 0, 0.05), frU=(-0.55, 0, -0.05), flL=(-0.1, 0, 0), frL=(-0.1, 0, 0), flP=(-0.3, 0, 0), frP=(-0.3, 0, 0),
+    hlU=(-0.9, 0, 0), hrU=(-0.9, 0, 0), hlL=(1.1, 0, 0), hrL=(1.1, 0, 0), hlP=(-0.3, 0, 0), hrP=(-0.3, 0, 0),
+    tail=(0.35, [(25, 0), (30, 0), (30, 0), (25, 0), (15, 0)]),
+)
+_LAND = pose(
+    z=0.04,
+    root=(0.2, 0, 0), hips=(0.05, 0, 0), chest=(0.1, 0, 0), neck=(-0.3, 0, 0),
+    tail=(0.2, [(30, 0), (40, 0), (45, 0), (35, 0), (20, 0)]),
+)
+_JUMP_KEYS = [(0.0, STAND), (0.2, _CROUCH), (0.27, _CROUCH), (0.36, _PUSH), (0.52, _APEX), (0.68, _REACH), (0.8, _LAND), (1.0, STAND)]
+
+
+def jump_height(t):
+    """How high the body is over the jump: down into the crouch, a push that speeds up, a fall
+    that does not slow down at either end (the arc of a thrown thing), and the landing taken in the legs."""
+    if t < 0.2:
+        return -0.17 * smooth(t / 0.2)
+    if t < 0.28:
+        return -0.17
+    a, b = JUMP_AIR
+    if t < a:
+        k = (t - 0.28) / (a - 0.28)
+        return -0.17 + 0.25 * k * k
+    if t < b:
+        s = (t - a) / (b - a)
+        return 0.08 - 0.03 * s + 4 * 0.36 * s * (1 - s)
+    if t < 0.8:
+        k = (t - b) / (0.8 - b)
+        return 0.05 - 0.17 * (1 - (1 - k) ** 2)
+    return -0.12 * (1 - smooth((t - 0.8) / 0.2))
+
+
+def jump(t):
+    """The pounce at t (0..1)."""
+    body = sequence(_JUMP_KEYS, t)
+    body['y'] = jump_height(t)
+    floor = K.ankle_height()
+    feet = {leg: Vector((K.REST[leg + 'P'].x, floor, K.REST[leg + 'P'].z)) for leg in K.LEGS}
+    placed = K.solve(body, feet)
+    for leg in K.LEGS:
+        off, on = JUMP_OFF[leg[0]], JUMP_ON[leg[0]]
+        down = 1 - smooth((t - off) / 0.04) + smooth((t - on) / 0.03)     # 1 while the paw is on the floor
+        for part in ('U', 'L', 'P'):
+            n = leg + part
+            placed['rot'][n] = body['rot'].get(n, Quaternion()).slerp(placed['rot'][n], min(1.0, down))
+    return placed
+
 
 # name → (frames, function of t 0..1): the transitions the game plays between still poses
 TRANSITIONS = {

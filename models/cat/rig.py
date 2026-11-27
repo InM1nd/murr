@@ -13,8 +13,12 @@
 #
 # Skeleton (game names; L/R = the cat's left/right):
 #   root                       — the whole body; carries the clips' up-and-down and lean
-#   hips, chest                — the back half and the front half of the spine, both from mid-back
+#   loin → hips                — the back half of the spine: the small of the back from mid-back,
+#                                then the pelvis, which carries the hind legs and the tail
+#   ribs → chest               — the front half: the ribcage from mid-back, then the shoulders,
+#                                which carry the front legs and the neck
 #   neck → head                — the neck bends at the shoulders, the head nods at the skull
+# With two bones in each half the back bends as a curve (an arch, a curl), not at one point.
 #   earL, earR
 #   flU flL flP / frU frL frP  — front legs: upper arm, forearm, paw
 #   hlU hlL hlP / hrU hrL hrP  — hind legs: thigh, shin, paw
@@ -31,6 +35,7 @@ import common
 from repair import tail_frame
 
 TAIL_BONES = 8
+SPINE_SPLIT = 0.55      # the pelvis / shoulder joint, as a share of the way from mid-back to the hind / front legs
 
 
 def G(x, y, z):
@@ -55,10 +60,14 @@ def joints(ob, marks, tail_m):
     px = paw_spread(ob, H)
     bodyY, legTop, knee, ankle = H * 0.41, H * 0.3, H * 0.15, H * 0.035
     mid = (zf + zh) / 2
+    # where the pelvis and the shoulders bend off the middle of the back: a little past halfway to the legs
+    pelvis, shoulders = mid + (zh - mid) * SPINE_SPLIT, mid + (zf - mid) * SPINE_SPLIT
     out = [
         ('root', None, G(0, bodyY, mid), G(0, bodyY + 0.15, mid)),
-        ('hips', 'root', G(0, bodyY, mid), G(0, bodyY, zButt + 0.12)),
-        ('chest', 'root', G(0, bodyY, mid), G(0, bodyY + 0.03, zf + 0.1)),
+        ('loin', 'root', G(0, bodyY, mid), G(0, bodyY, pelvis)),
+        ('hips', 'loin', G(0, bodyY, pelvis), G(0, bodyY, zButt + 0.12)),
+        ('ribs', 'root', G(0, bodyY, mid), G(0, bodyY + 0.01, shoulders)),
+        ('chest', 'ribs', G(0, bodyY + 0.01, shoulders), G(0, bodyY + 0.03, zf + 0.1)),
         ('neck', 'chest', G(0, H * 0.52, zf - 0.02), G(0, H * 0.62, zf + 0.05)),
         ('head', 'neck', G(0, H * 0.62, zf + 0.05), G(0, H * 0.8, zf + 0.12)),
         ('earL', 'head', G(px * 1.15, H * 0.83, zf + 0.02), G(px * 1.45, H * 0.99, zf)),

@@ -56,9 +56,26 @@ def tail_shape(body_pitch, points):
     return out
 
 
+# The tables give each half of the back one turn, as the game's old two-bone back had it: hips for
+# the back half, chest for the front. The skeleton has two bones in each half (rig.py), so the turn
+# is shared between them, half each: the back curves, and the hips (with the hind legs and the
+# tail) and the chest (with the front legs and the neck) end up turned exactly as the table says.
+SPINE = {'hips': 'loin', 'chest': 'ribs'}
+
+
+def half(q):
+    return Quaternion().slerp(q, 0.5)
+
+
 def pose(y=0.0, z=0.0, tail=None, **bones):
     """A pose: body offsets, a tail shape (body_pitch, points) and bone turns (x, y, z)."""
-    p = {'y': y, 'z': z, 'rot': {b: euler(*r) for b, r in bones.items()}}
+    p = {'y': y, 'z': z, 'rot': {}}
+    for b, r in bones.items():
+        q = euler(*r)
+        if b in SPINE:
+            p['rot'][SPINE[b]] = p['rot'][b] = half(q)
+        else:
+            p['rot'][b] = q
     if tail:
         p['rot'].update(tail_shape(*tail))
     return p
@@ -68,7 +85,9 @@ def add(base, **turns):
     """`base` with extra turns added to some bones (angles add up, as the game's layers do)."""
     out = {'y': base['y'], 'z': base['z'], 'rot': dict(base['rot'])}
     for b, r in turns.items():
-        out['rot'][b] = out['rot'].get(b, Quaternion()) @ euler(*r)
+        q = euler(*r)
+        for name in ((b, SPINE[b]) if b in SPINE else (b,)):
+            out['rot'][name] = out['rot'].get(name, Quaternion()) @ (half(q) if b in SPINE else q)
     return out
 
 
@@ -100,8 +119,8 @@ LIE = pose(
 # that angle minus the pitch.
 
 EAT = pose(   # crouched over a bowl on the floor: elbows bent, chest low, head down but still clear of the paws
-    y=-0.3,
-    root=(0.25, 0, 0), chest=(0.2, 0, 0), neck=(0.3, 0, 0), head=(0.1, 0, 0),
+    y=-0.1,
+    root=(0.2, 0, 0), chest=(0.15, 0, 0), neck=(0.45, 0, 0), head=(0.15, 0, 0),
     flU=(-0.95, 0, 0.12), frU=(-0.95, 0, -0.12), flL=(0.6, 0, 0), frL=(0.6, 0, 0), flP=(-0.2, 0, 0), frP=(-0.2, 0, 0),
     hlU=(-0.75, 0, 0), hrU=(-0.75, 0, 0), hlL=(1.0, 0, 0), hrL=(1.0, 0, 0), hlP=(-0.3, 0, 0), hrP=(-0.3, 0, 0),
     tail=(0.25, [(25, 0), (30, 0), (32, 0), (28, 0), (18, 0)]),
@@ -120,7 +139,7 @@ BOW = pose(   # play bow: chest down on the forearms, rump up, head up looking a
 # up and bent over. An angry cat stands side-on to look bigger (the game turns the body: angry
 # in LOOKS, cat3dview.ts) and turns its head to whoever it is cross with: the neck turns to its right.
 ANGRY = pose(
-    y=0.17,
+    y=0.08,                    # as high as the straight legs reach with the back arched (paws on the floor: plant)
     hips=(-0.62, 0, 0), chest=(0.56, 0, 0), neck=(-0.2, -0.6, 0.1), head=(0.1, -0.15, 0),
     earL=(0.5, 0, 0.75), earR=(0.5, 0, -0.75),
     flU=(-0.56, 0, 0.08), frU=(-0.56, 0, -0.08), flL=(-0.05, 0, 0), frL=(-0.05, 0, 0),
@@ -195,6 +214,22 @@ SCRATCH = pose(   # up on its hind legs, front paws on a post in front of it
     tail=(-0.95, [(-15, 0), (-25, 0), (-30, 0), (-25, 0), (-15, 0)]),
 )
 
+# Poses that stand on their paws, and which paws: once the skeleton is known (kinematics.load),
+# plant() bends those legs so the paws stand on the floor where the table put them (forward,
+# back, apart), however the body above is turned. The tables alone left the paws of the eating
+# cat deep under the floor and the arched cat's on tiptoe in the air.
+STANDING = [(EAT, LEGS), (BOW, LEGS), (ANGRY, LEGS), (STRETCH_FRONT, LEGS), (STRETCH_BACK, ['fl', 'fr', 'hr']),
+            (SCRATCH, ['hl', 'hr'])]
+
+
+def plant(kin):
+    """Put the paws of the STANDING poses on the floor (changes those poses in place). `kin`: the kinematics module, loaded."""
+    floor = kin.ankle_height()
+    for p, legs in STANDING:
+        at = kin.paws(p)
+        feet = {leg: Vector((at[leg].x, floor, at[leg].z)) for leg in legs}
+        p['rot'].update(kin.solve(p, feet)['rot'])
+
 
 # ---------------------------------------------------------------- cycles
 
@@ -250,16 +285,3 @@ def sequence(keys, t):
 def stretch(t):
     """The stretch after a nap, t = 0..1: front half, hold, the body forward and a hind leg back, hold, stand."""
     return sequence([(0.0, STAND), (0.16, STRETCH_FRONT), (0.45, STRETCH_FRONT), (0.6, STRETCH_BACK), (0.82, STRETCH_BACK), (1.0, STAND)], t)
-
-
-def jump(t):
-    """A pounce, t = 0..1: crouch, spring up and forward, land, stand."""
-    crouch = pose(y=-0.2, root=(0.15, 0, 0), neck=(-0.4, 0, 0), flU=(-0.5, 0, 0), frU=(-0.5, 0, 0), flL=(0.4, 0, 0), frL=(0.4, 0, 0),
-                  hlU=(-0.75, 0, 0), hrU=(-0.75, 0, 0), hlL=(1.0, 0, 0), hrL=(1.0, 0, 0), tail=(0.15, [(10, 0), (15, 0), (20, 0), (20, 0), (15, 0)]))
-    leap = pose(y=0.3, root=(-0.35, 0, 0), neck=(-0.2, 0, 0), flU=(-1.2, 0, 0), frU=(-1.2, 0, 0), flL=(-0.1, 0, 0), frL=(-0.1, 0, 0),
-                hlU=(0.7, 0, 0), hrU=(0.7, 0, 0), hlL=(0.1, 0, 0), hrL=(0.1, 0, 0), tail=(-0.35, [(0, 0), (5, 0), (10, 0), (10, 0), (5, 0)]))
-    apex = pose(y=0.45, root=(0.1, 0, 0), neck=(0.1, 0, 0), flU=(-0.7, 0, 0), frU=(-0.7, 0, 0), flL=(0.2, 0, 0), frL=(0.2, 0, 0),
-                hlU=(-0.4, 0, 0), hrU=(-0.4, 0, 0), hlL=(0.6, 0, 0), hrL=(0.6, 0, 0), tail=(0.1, [(20, 0), (30, 0), (35, 0), (30, 0), (20, 0)]))
-    land = pose(y=-0.12, root=(0.25, 0, 0), neck=(0.1, 0, 0), flU=(-0.3, 0, 0), frU=(-0.3, 0, 0), flL=(0.5, 0, 0), frL=(0.5, 0, 0),
-                hlU=(-0.3, 0, 0), hrU=(-0.3, 0, 0), hlL=(0.4, 0, 0), hrL=(0.4, 0, 0), tail=(0.25, [(30, 0), (40, 0), (45, 0), (40, 0), (25, 0)]))
-    return sequence([(0.0, STAND), (0.18, crouch), (0.35, leap), (0.55, apex), (0.8, land), (1.0, STAND)], t)

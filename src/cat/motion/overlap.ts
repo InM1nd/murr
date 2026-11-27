@@ -3,8 +3,8 @@
 // tail (overlapping action). For each bone: how late it starts, as a share of the blend.
 
 const DELAY: Record<string, number> = {
-  root: 0, hips: 0, hlU: 0.04, hlL: 0.06, hlP: 0.08, hrU: 0.04, hrL: 0.06, hrP: 0.08,
-  chest: 0.12, flU: 0.18, flL: 0.2, flP: 0.22, frU: 0.18, frL: 0.2, frP: 0.22,
+  root: 0, hips: 0, loin: 0.03, hlU: 0.04, hlL: 0.06, hlP: 0.08, hrU: 0.04, hrL: 0.06, hrP: 0.08,
+  ribs: 0.08, chest: 0.12, flU: 0.18, flL: 0.2, flP: 0.22, frU: 0.18, frL: 0.2, frP: 0.22,
   neck: 0.24, head: 0.32, earL: 0.38, earR: 0.38,
 };
 
