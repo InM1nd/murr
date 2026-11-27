@@ -26,6 +26,7 @@ sys.path.insert(0, HERE)
 
 import clips  # noqa: E402
 import common  # noqa: E402
+import face  # noqa: E402
 import paint  # noqa: E402
 import repair  # noqa: E402
 import rig  # noqa: E402
@@ -120,7 +121,11 @@ def from_cache():
 
 scene, cam, sun, cat, kept = from_cache() if 'rig' in args else repair_and_paint()
 
-arm, report = rig.build(cat, kept['marks'], kept['tail'])
+pics = paint.Pictures(kept['marks'])
+mouth, how = face.mouth_of(pics)
+mouth3 = face.mouth_3d(pics, mouth, cat)
+print(f'CAT mouth {how}: {mouth}, on the cat at height {mouth3["y"]:.3f}, front {mouth3["z"]:.3f}')
+arm, report = rig.build(cat, kept['marks'], kept['tail'], mouth3, face.jaw_weights(cat, mouth3))
 print(f'CAT rig: {report}')
 light, report = rig.light_copy(cat, arm)
 light.hide_render = True                  # not in the pictures: they show the full cat
@@ -137,7 +142,7 @@ clips.reset(arm)
 GAME = os.path.join(common.ROOT, 'public', 'models')
 paint.export(cat, os.path.join(GAME, 'cat.glb'), arm, extra=[light])
 with open(os.path.join(GAME, 'cat.json'), 'w') as f:
-    json.dump({**paint.game_info(kept['marks'], kept['tail'], kept['join']), 'clips': clips.INFO}, f, indent=2)
+    json.dump({**paint.game_info(kept['marks'], kept['tail'], kept['join']), 'mouth': mouth, 'clips': clips.INFO}, f, indent=2)
     f.write('\n')
 print('CAT game files: public/models/cat.glb, cat.json; atlas', ATLAS)
 print('CAT pictures in', common.SHOTS)

@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createClipPlayer, type ClipPlayer } from './cat/clips';
+import { EARS, MOUTH_SHUT, mouthAt, SLOW_BLINK, slowBlinkAt, TILT_LENGTH, tiltAt, VOICE_LENGTH, type Ears, type Voice } from './cat/face';
 import { createLegs, type Legs } from './cat/motion/legs';
 import { delayFor } from './cat/motion/overlap';
 import { createSecondary } from './cat/motion/secondary';
@@ -41,6 +42,8 @@ interface CatInfo {
   front: { u: number; scale: number; v1: number; cx: number };
   face: [number, number, number];
   eyes: Array<{ u: number; v: number; rx: number; ry: number; lids: Array<[number, number, number]> }>;
+  /** the mouth in the front picture: where the lips part, the half-width to the corners, how far the lip arcs dip */
+  mouth?: { u: number; v: number; half: number; dip: number };
   /** about the clips: the speed (units / s) the run was made for */
   clips?: { run?: { speed: number }; jump?: { air: [number, number] } };
 }
@@ -53,6 +56,10 @@ const FUR_DEPTH = 0.032;
 const FUR_STRAND = 0.011;
 /** How quickly a transition clip takes over from the current pose, and its landing pose gives way to the exact one (s). */
 const TRANS_IN = 0.12, TRANS_OUT = 0.3;
+/** How far the jaw drops with the mouth wide open, and the head tips over in a curious tilt (radians). */
+const JAW_OPEN = 0.3, TILT = 0.3;
+/** The fur stands this much deeper fully fluffed up (× its depth). */
+const FLUFF_DEPTH = 0.9;
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -117,6 +124,17 @@ export class Cat3D {
   private eyesNow = { closed: 0, happy: 0, angry: 0, half: 0, pupil: 1 };
   tailEnergy = 0.25;      // 0 calm sway … 1 lashing
   shiver = 0;             // purr vibration
+  /** How the mood carries the ears, the tail (-1 low … 1 up like a question mark; standing only) and the coat (0 … 1 fluffed up). */
+  ears: Ears = 'neutral';
+  tailLift = 0;
+  fluff = 0;
+  private earNow: [number, number] = [0, 0];
+  private tailLiftNow = 0; private fluffNow = 0;
+  private voice: { kind: Voice; t: number } | null = null;
+  private hasMouth = false;
+  private squint = 0;
+  private slowT = -1;
+  private tiltT = -1; private tiltSide = 1;
   poseName: PoseName = 'stand';
 
   static async load(base = '/models/', opts: Cat3DOptions = {}): Promise<Cat3D> {
@@ -192,6 +210,7 @@ export class Cat3D {
     }
     const uvPerUnit = Math.sqrt(areaUV / Math.max(area3, 1e-6));
     this.atlasFull = atlas;
+    this.hasMouth = !!info.mouth;
     this.material = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG,
       uniforms: {
@@ -201,6 +220,8 @@ export class Cat3D {
         uEye: { value: info.eyes.map((e) => new THREE.Vector4(e.u, e.v, e.rx, e.ry)) },
         uLid: { value: Array.from({ length: 8 }, (_, k) => new THREE.Vector3(...lid(k))) },
         uLids: { value: new THREE.Vector4(0, 0, 0, 0) }, uGaze: { value: new THREE.Vector3(0, 0, 1) },
+        uMouth: { value: info.mouth ? new THREE.Vector4(info.mouth.u, info.mouth.v, info.mouth.half, info.mouth.dip) : new THREE.Vector4(0, 0, 1, 0) },
+        uMouthOpen: { value: new THREE.Vector4(0, 0, 0, 0) },
         uHeight: { value: H },
         uShell: { value: 0 }, uShellT: { value: 0 },
         uFurScale: { value: 1 / (FUR_STRAND * uvPerUnit) },
@@ -305,6 +326,7 @@ export class Cat3D {
       const m = this.material.clone();
       // clones share textures but need their own shell uniforms
       m.uniforms.uShell = { value: (s / shells) * FUR_DEPTH };
+      m.userData.shell = (s / shells) * FUR_DEPTH;        // its depth with the coat lying flat (fluff raises it)
       m.uniforms.uShellT = { value: s / shells };
       m.transparent = true; m.depthWrite = false;
       const sm = new THREE.SkinnedMesh(lightGeo ?? geo, m);
@@ -377,6 +399,12 @@ export class Cat3D {
   setWalking(on: boolean, running = false) { this.walkTarget = on ? 1 : 0; this.runTarget = on && running ? 1 : 0; }
   hop(dir = 0) { this.jump = 0; this.jumpDir = dir; }
   boop() { this.squash = 0; }
+  /** Meow, hiss, yawn, lick…: the mouth (and with it the jaw, the head, the eyes) for that sound. */
+  say(voice: Voice) { this.voice = { kind: voice, t: 0 }; }
+  /** The slow blink: the cat's way of saying it trusts you. */
+  slowBlink() { this.slowT = 0; }
+  /** Tip the head over, curious. */
+  tilt(side = Math.random() < 0.5 ? -1 : 1) { this.tiltT = 0; this.tiltSide = side; }
 
   /** The fallback skeleton's pose: the tables blended. */
   private current(): Pose {
@@ -487,6 +515,7 @@ export class Cat3D {
       g.rotation.z = sd * Math.sin(t * 1.3 + i * 2) * 0.025;
     });
 
+    this.updateFace(dt, ease, turn);
     this.updateEyes(dt, ease);
 
     // hop / pounce and squash
@@ -574,6 +603,49 @@ export class Cat3D {
     this.bones.root.position.set(r.x + jx, r.y + y, r.z + (p.z ?? 0));
   }
 
+  /**
+   * The face (cat/face.ts): the mouth for what it is saying — the jaw drops, the shader draws the
+   * opening, the head and eyes join in — the curious tilt; ears, tail and coat as the mood carries them.
+   */
+  private updateFace(dt: number, ease: (cur: number, target: number, rate: number) => number, turn: (b: string, x: number, y?: number, z?: number) => void) {
+    let m = MOUTH_SHUT;
+    if (this.voice) {
+      this.voice.t += dt;
+      m = mouthAt(this.voice.kind, this.voice.t);
+      if (this.voice.t >= VOICE_LENGTH[this.voice.kind]) this.voice = null;
+    }
+    this.squint = m.squint;
+    turn('jaw', m.open * JAW_OPEN);
+    turn('head', m.head);
+    const open = this.hasMouth ? m : MOUTH_SHUT;
+    this.eachMaterial((mat) => (mat.uniforms.uMouthOpen.value as THREE.Vector4).set(open.open, open.wide, open.tongue, 0));
+
+    if (this.tiltT >= 0) {
+      this.tiltT += dt;
+      const k = tiltAt(this.tiltT) * this.tiltSide;
+      turn('head', 0, 0, k * TILT);
+      turn('neck', 0, 0, k * TILT * 0.25);
+      if (this.tiltT >= TILT_LENGTH) this.tiltT = -1;
+    }
+
+    const [ex, ez] = EARS[this.ears];
+    this.earNow[0] = ease(this.earNow[0], ex, 6); this.earNow[1] = ease(this.earNow[1], ez, 6);
+    turn('earL', this.earNow[0], 0, this.earNow[1]);
+    turn('earR', this.earNow[0], 0, -this.earNow[1]);
+
+    // the tail up or down with the mood, standing or walking only: sitting or lying, it lies on the floor
+    const upright = this.poseName === 'stand' && !this.trans ? 1 : this.walk;
+    this.tailLiftNow = ease(this.tailLiftNow, this.tailLift * upright, 3);
+    const N = this.tails.length;
+    this.tails.forEach((bone, i) => turn(bone.name, this.tailLiftNow * 0.12 * (8 / Math.max(1, N)) * (i >= N - 3 ? 1.6 : 1)));
+
+    this.fluffNow = ease(this.fluffNow, this.fluff, 4);
+    for (const s of this.shells) {
+      const mat = s.material as THREE.ShaderMaterial;
+      mat.uniforms.uShell.value = (mat.userData.shell as number) * (1 + FLUFF_DEPTH * this.fluffNow);
+    }
+  }
+
   /** Blinks, the gaze with its small darting moves, and the lids, handed to the shader. */
   private updateEyes(dt: number, ease: (cur: number, target: number, rate: number) => number) {
     const t = this.t;
@@ -596,10 +668,17 @@ export class Cat3D {
     }
     this.gazeX = ease(this.gazeX, clamp(this.lookX * 0.9 + this.saccade[0], -1, 1), 18);
     this.gazeY = ease(this.gazeY, clamp(this.lookY * 0.9 + this.saccade[1], -1, 1), 18);
+    let slow = 0;
+    if (this.slowT >= 0) {
+      this.slowT += dt;
+      slow = slowBlinkAt(this.slowT);
+      if (this.slowT >= SLOW_BLINK) this.slowT = -1;
+    }
     const E = this.eyesNow;
     const shut = Math.max(E.closed, E.happy);
-    const upper = Math.max(shut, blink, E.half * 0.55);
-    const lower = Math.max(shut, blink, E.angry * 0.2, E.half * 0.12);
+    // (a yawn or a hiss squeezes the eyes; the slow blink closes them slowly almost to the end)
+    const upper = Math.max(shut, blink, E.half * 0.55, this.squint, slow * 0.92);
+    const lower = Math.max(shut, blink, E.angry * 0.2, E.half * 0.12, this.squint * 0.9, slow * 0.8);
     this.eachMaterial((m) => {
       (m.uniforms.uLids.value as THREE.Vector4).set(upper, lower, E.happy, E.angry * (1 - shut));
       (m.uniforms.uGaze.value as THREE.Vector3).set(this.gazeX, this.gazeY, E.pupil);

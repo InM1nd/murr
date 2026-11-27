@@ -67,10 +67,12 @@ export function createTouch(ctx: Ctx, effects: Fx, actions: Actions) {
       return;
     }
     cat.boop();
-    if (game.activity?.kind === 'angry') { sfx.meow('grumpy'); bubble(t.say.hiss); return; }
-    sfx.meow(Math.random() < 0.5 ? 'short' : 'happy');
+    if (game.activity?.kind === 'angry') { sfx.meow('grumpy'); cat.hiss(); bubble(t.say.hiss); return; }
+    const kind = Math.random() < 0.5 ? 'short' : 'happy';
+    sfx.meow(kind); cat.meow(kind);
     if (game.held) { bubble(pick(t.say.meows)); return; }       // already in your arms: just a happy meow
     if (!game.attend()) return;
+    cat.tilt();                                                   // what is it? the head goes over
     bubble(pick(t.say.meows));
     showChoices();
   }

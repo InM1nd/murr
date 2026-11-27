@@ -78,7 +78,7 @@ async function boot() {
   if (game.isNew) {
     hud.showIntro(() => {
       sfx.unlock();
-      setTimeout(() => { cat.boop(); effects.hearts(3); sfx.meow('happy'); effects.bubble(t.say.meow); }, 350);
+      setTimeout(() => { cat.boop(); effects.hearts(3); sfx.meow('happy'); cat.meow('happy'); effects.bubble(t.say.meow); }, 350);
       hud.toast(t.intro.lookingAround(game.s.cat.name), 'good');
       // the bowl, box, lamp and bed can be tapped: show it once
       setTimeout(() => input.highlightThings(), 1600);

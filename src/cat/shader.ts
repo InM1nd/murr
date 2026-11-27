@@ -48,6 +48,8 @@ uniform vec4 uEye[2];            // each eye in the front picture: (u, v from to
 uniform vec3 uLid[8];            // per eye, the fur just outside it: above, below, on the nose side, on the outer side
 uniform vec4 uLids;              // (upper lid 0..1, lower lid 0..1, smile 0..1, angry 0..1)
 uniform vec3 uGaze;              // (look x, look y, pupil size)
+uniform vec4 uMouth;             // the mouth in the front picture: (u, v where the lips part, half-width to the corners, how far the lip arcs dip)
+uniform vec4 uMouthOpen;         // (open 0..1, round 0 … wide 1, tongue out 0..1, —)
 uniform float uHeight;           // the cat's height
 uniform float uShellT;           // 0 = skin, 0..1 = fur shell layer
 uniform float uFurScale;         // atlas UVs → fur strands (set from the atlas's density: strands are the same size all over the cat)
@@ -127,6 +129,51 @@ vec3 drawEye(vec3 base, vec2 t, vec4 e, float side, vec3 cT, vec3 cB, vec3 cI, v
   return mix(eye, base, smoothstep(0.98, 1.06, d));
 }
 
+// The open mouth, drawn over the painted one (the jaw bone stretches the skin under it as it
+// drops, so the opening grows with the muzzle). The upper edge is the painted lip line — down from
+// where the lips part, out along the two arcs to the corners; the lower lip comes down from it.
+// Inside: a dark throat, the tongue rising from the lower jaw, two little fangs from the upper lip.
+// The tongue can also come out past the lower lip (licking, a forgotten tip).
+const float MOUTH_DEPTH = 0.05;  // how far the lower lip comes down at its widest, in front-picture units
+vec3 drawMouth(vec3 base, vec2 t) {
+  float open = uMouthOpen.x, wide = uMouthOpen.y, tongue = uMouthOpen.z;
+  if (open < 0.005 && tongue < 0.005) return base;
+  vec2 d = t - uMouth.xy;
+  float x = d.x / uMouth.z, ax = abs(x);
+  float yTop = uMouth.w * 4.0 * min(ax, 1.0) * (1.0 - min(ax, 1.0));
+  float w = mix(0.55, 0.95, wide);                       // the opening's half-width, as a share of the mouth's
+  float xo = ax / w;
+  float H = MOUTH_DEPTH * open * mix(1.0, 0.82, wide);
+  float yBot = yTop + H * sqrt(max(0.0, 1.0 - xo * xo));
+  float aa = 0.0016;
+  float inSide = 1.0 - smoothstep(0.96, 1.0, xo);
+  float m = smoothstep(yTop - aa, yTop + aa, d.y) * (1.0 - smoothstep(yBot - aa, yBot + aa, d.y)) * inSide * step(0.0005, H);
+  float depth = clamp((d.y - yTop) / max(H, 1e-4), 0.0, 1.0);
+  vec3 inner = mix(vec3(0.15, 0.035, 0.045), vec3(0.42, 0.12, 0.13), depth);
+  // the tongue: a rounded pink mound on the lower jaw, a groove down its middle
+  vec2 tq = vec2(x / (0.6 * w), (d.y - yBot) / (H * 0.6 + 1e-4));
+  float tg = 1.0 - smoothstep(0.88, 1.0, length(tq));
+  vec3 tcol = vec3(0.93, 0.5, 0.55) * (0.86 + 0.14 * (1.0 - abs(tq.x))) * (1.0 - 0.14 * (1.0 - smoothstep(0.0, 0.14, abs(tq.x))));
+  inner = mix(inner, tcol, tg);
+  // the fangs, once it is open enough to show them
+  float teeth = smoothstep(0.22, 0.42, open);
+  float L = min(0.016, H * 0.42);
+  for (int k = 0; k < 2; k++) {
+    float fx = (x - (k == 0 ? 1.0 : -1.0) * 0.6 * w) / 0.12;
+    float tooth = (1.0 - smoothstep(0.85, 1.0, abs(fx))) * (1.0 - smoothstep(-aa, aa, d.y - (yTop + L * (1.0 - abs(fx)))));
+    inner = mix(inner, vec3(0.97, 0.95, 0.9), tooth * teeth);
+  }
+  vec3 col = mix(base, inner, m);
+  // the lower lip's rim
+  float rim = (1.0 - smoothstep(0.0012, 0.0032, abs(d.y - yBot))) * inSide * smoothstep(0.03, 0.12, open);
+  col = mix(col, vec3(0.3, 0.13, 0.11), rim * 0.85);
+  // the tongue out over the lower lip
+  vec2 bq = vec2(x / 0.3, (d.y - yBot - 0.004 * tongue) / (0.013 * tongue + 1e-4));
+  float blep = (1.0 - smoothstep(0.85, 1.0, length(bq))) * smoothstep(-aa, aa, d.y - yBot + 0.002) * smoothstep(0.02, 0.12, tongue);
+  col = mix(col, vec3(0.93, 0.5, 0.55) * (0.9 + 0.1 * (1.0 - abs(bq.x))), blep);
+  return col;
+}
+
 void main() {
   vec3 n = normalize(vRestN);
   vec3 p = vRest;
@@ -135,6 +182,7 @@ void main() {
   vec3 fq = (p - uFace.xyz) / vec3(0.46, 0.34, 1.0);
   float face = (1.0 - smoothstep(0.75, 1.0, length(fq.xy))) * smoothstep(0.0, 0.1, fq.z);
   float nearEye = 9.0;             // distance to the nearer eye, 1 = on its outline
+  float onMouth = 0.0;             // 1 where the open mouth may be drawn
   if (face > 0.0) {
     vec2 tF = vec2(uFront.x + (p.x - uFront.w) * uFront.y, uFront.z - p.y * uFront.y);
     for (int k = 0; k < 2; k++) {
@@ -143,6 +191,9 @@ void main() {
     }
     col = drawEye(col, tF, uEye[0], 1.0, uLid[0], uLid[1], uLid[2], uLid[3]);
     col = drawEye(col, tF, uEye[1], -1.0, uLid[4], uLid[5], uLid[6], uLid[7]);
+    col = drawMouth(col, tF);
+    vec2 dm = tF - uMouth.xy;
+    onMouth = step(0.005, uMouthOpen.x + uMouthOpen.z) * step(abs(dm.x), uMouth.z * 1.05) * step(-0.006, dm.y) * step(dm.y, MOUTH_DEPTH + 0.03);
   }
 
   vec3 N = normalize(vN), V = normalize(vView);
@@ -165,7 +216,7 @@ void main() {
   float alpha = 1.0;
   if (uShellT > 0.0) {
     // no fur over the eyes: each shell would draw them again, a little offset
-    if (nearEye < 1.35) discard;
+    if (nearEye < 1.35 || onMouth > 0.5) discard;
     // Fur, as a stack of shells. Each shell keeps the points where the fur is taller than the
     // shell's height: near the skin almost everywhere, further out only the tips of the longest
     // tufts, so the outline thins out softly instead of ending in a hard edge. The height is

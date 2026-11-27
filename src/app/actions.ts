@@ -82,9 +82,13 @@ export function createActions(ctx: Ctx, effects: Fx) {
   const bowlAt = () => (cat.is3D ? cat.view3d!.stageOf('bowl') : BOWL);
   const litterAt = () => (cat.is3D ? cat.view3d!.stageOf('litter') : LITTER);
 
+  let doing: string | undefined;          // what the cat was busy with, for when it ends
   game.on((ev) => {
     lastEv = ev;
-    if (ev === 'scratch') { scratchFx(); setTimeout(() => sfx.meow('grumpy'), 180); }
+    if (ev === 'scratch') { scratchFx(); cat.hiss(); setTimeout(() => sfx.meow('grumpy'), 180); }
+    if (ev === 'activity') doing = game.activity?.kind;
+    // done eating: it licks its lips
+    if (ev === 'activity-end') { if (doing === 'eat') setTimeout(() => cat.lick(), 300); doing = undefined; }
     if (ev === 'play-start') {
       // the feather appears beside the cat, wherever it is in the room
       const at = cat.is3D ? cat.view3d!.catStage() : null;
@@ -92,7 +96,10 @@ export function createActions(ctx: Ctx, effects: Fx) {
       shared.combo = 0;
     }
     if (ev === 'play-end') { room.setToy(null); cat.view3d?.aimAt(null); }
-    if (ev === 'wake' && game.activity?.kind === 'angry') sfx.meow('grumpy');
+    if (ev === 'wake') {
+      if (game.activity?.kind === 'angry') { sfx.meow('grumpy'); cat.meow('grumpy'); }
+      else setTimeout(() => cat.yawn(), 500);          // woken gently: a big yawn
+    }
   });
 
   return { onAction, handlePet };

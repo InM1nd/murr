@@ -280,9 +280,17 @@ export class CatView {
     this.el.classList.add(cls);
     setTimeout(() => this.el.classList.remove(cls), ms);
   }
-  meow() { this.pulse('meowing', 650); }
+  /** The mouth for a meow (the sound itself is sound.ts's: call both). */
+  meow(kind: 'short' | 'beg' | 'grumpy' | 'happy' = 'short') { if (this.is3D) this.view3d!.say(kind); else this.pulse('meowing', 650); }
+  /** Hiss, yawn, lick the lips, leave the tongue out: only the 3D cat's face can. */
+  hiss() { this.view3d?.say('hiss'); }
+  yawn() { this.view3d?.say('yawn'); }
+  lick() { this.view3d?.say('lick'); }
+  blep() { this.view3d?.say('blep'); }
+  /** Tip the head over, curious (3D). */
+  tilt() { this.view3d?.tilt(); }
   boop() { if (this.is3D) this.view3d!.boop(); else this.pulse('boop', 460); }
-  slowBlink() { this.pulse('slowblink', 1300); }
+  slowBlink() { if (this.is3D) this.view3d!.slowBlink(); else this.pulse('slowblink', 1300); }
 
   pounce(dir: number) {
     if (this.is3D) { this.view3d!.pounce(dir); return; }

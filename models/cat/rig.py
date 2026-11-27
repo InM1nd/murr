@@ -20,11 +20,13 @@
 #   neck → head                — the neck bends at the shoulders, the head nods at the skull
 # With two bones in each half the back bends as a curve (an arch, a curl), not at one point.
 #   earL, earR
+#   jaw                        — hinged behind the mouth: drops the chin when the cat opens its
+#                                mouth (the opening itself is drawn by the game's shader, face.py)
 #   flU flL flP / frU frL frP  — front legs: upper arm, forearm, paw
 #   hlU hlL hlP / hrU hrL hrP  — hind legs: thigh, shin, paw
 #   tail1 … tail8              — a chain from the root (sunk in the rump) to the tip
-# No jaw or eyelid bones yet: the mouth has no inside to open onto and the eyes and lids are
-# drawn by the game's shader. Paws are one bone each: the mesh has no separate toes.
+# No eyelid bones: the eyes and lids are drawn by the game's shader. Paws are one bone each:
+# the mesh has no separate toes.
 #
 # Blender axes: up +Z, nose along -Y, the cat's left +X. Game: x = X, y = Z, z = -Y.
 
@@ -51,10 +53,11 @@ def paw_spread(ob, H, tail_layer='tail'):
     return sum(xs) / max(1, len(xs))
 
 
-def joints(ob, marks, tail_m):
+def joints(ob, marks, tail_m, mouth):
     """
     Each bone: (name, parent, head, tail) in Blender space. The heads are the joints; the
     tails only point the bone along the body part it moves, so the weights follow that part.
+    `mouth`: where the mouth is on the cat (face.mouth_3d).
     """
     H, zf, zh, zButt = marks['H'], marks['zf'], marks['zh'], marks['zButt']
     px = paw_spread(ob, H)
@@ -72,6 +75,7 @@ def joints(ob, marks, tail_m):
         ('head', 'neck', G(0, H * 0.62, zf + 0.05), G(0, H * 0.8, zf + 0.12)),
         ('earL', 'head', G(px * 1.15, H * 0.83, zf + 0.02), G(px * 1.45, H * 0.99, zf)),
         ('earR', 'head', G(-px * 1.15, H * 0.83, zf + 0.02), G(-px * 1.45, H * 0.99, zf)),
+        ('jaw', 'head', G(0, mouth['y'] - 0.02, mouth['z'] - 0.3), G(0, mouth['y'] - 0.12, mouth['z'] - 0.05)),
     ]
     for leg, side, z, parent in (('fl', 1, zf, 'chest'), ('fr', -1, zf, 'chest'), ('hl', 1, zh, 'hips'), ('hr', -1, zh, 'hips')):
         x = px * side
@@ -87,30 +91,52 @@ def joints(ob, marks, tail_m):
     return out
 
 
-def build(cat, marks, tail_m):
-    """An armature for the cat, the cat parented to it with automatic weights. Returns the armature."""
+def build(cat, marks, tail_m, mouth, jaw):
+    """
+    An armature for the cat, the cat parented to it with automatic weights. Returns the armature.
+    `mouth`: where the mouth is (face.mouth_3d); `jaw`: how much each point follows the jaw
+    (face.jaw_weights). The heat would spread the jaw over the whole lower face, so the jaw is
+    left out of it and given its own weights afterwards.
+    """
     data = bpy.data.armatures.new('rig')
     arm = bpy.data.objects.new('rig', data)
     bpy.context.scene.collection.objects.link(arm)
     common.only(arm)
     bpy.ops.object.mode_set(mode='EDIT')
-    defs = joints(cat, marks, tail_m)
+    defs = joints(cat, marks, tail_m, mouth)
     for name, parent, head, tail in defs:
         b = data.edit_bones.new(name)
         b.head, b.tail = head, tail
         if parent:
             b.parent = data.edit_bones[parent]
-        b.use_deform = name != 'root'
+        b.use_deform = name not in ('root', 'jaw')
     bpy.ops.object.mode_set(mode='OBJECT')
 
     for o in bpy.context.scene.objects:
         o.select_set(o is cat or o is arm)
     bpy.context.view_layer.objects.active = arm
     bpy.ops.object.parent_set(type='ARMATURE_AUTO')
-    report = fix_weights(cat, arm, marks['H'])
+    arm.data.bones['jaw'].use_deform = True
+    jawed = give_jaw(cat, jaw)
+    report = fix_weights(cat, arm, marks['H']) + f', {jawed} points follow the jaw'
 
     upright(arm)
     return arm, report
+
+
+def give_jaw(cat, jaw):
+    """Each point's share `jaw[i]` goes to the jaw, the bones it had keep the rest. Returns how many points."""
+    grp = cat.vertex_groups.get('jaw') or cat.vertex_groups.new(name='jaw')
+    n = 0
+    for v in cat.data.vertices:
+        w = float(jaw[v.index])
+        if w <= 1e-3:
+            continue
+        for g in v.groups:
+            g.weight *= 1 - w
+        grp.add([v.index], w, 'REPLACE')
+        n += 1
+    return n
 
 
 def fix_weights(cat, arm, H):

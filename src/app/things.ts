@@ -57,7 +57,8 @@ export function createThings(ctx: Ctx, effects: Fx, actions: Actions, catLife: C
     fx('<i></i>', p.x, p.y, 'tap-ripple', 700);
     if (game.s.care.asleep) return;
     cat.lookAt(cx, cy);
-    if (catLife.call(floor)) { sfx.meow('short'); return; }
+    if (catLife.call(floor)) { sfx.meow('short'); cat.meow('short'); return; }
+    cat.tilt();                           // heard it, not coming: just the head goes over
     if (game.busy) return;
     bubble(game.mood === 'angry' ? t.say.hissSoft : t.say.ignores);
   }

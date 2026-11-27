@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import type { ActLook } from './cat/activity';
 import { Cat3D, SHADOW_LAYER, type PoseName } from './cat3d';
 import { mergeStatic } from './scene/merge';
+import type { Ears, Voice } from './cat/face';
 import { bowlFromModel, makeBed, makeBowl, makeLamp, makeLitter, makePicture, makePlant, makePost, makeRug, makeShelf, makeToys, type Bowl, type Lamp, type Litter } from './props3d';
 import { findPath, pathLength, type Obstacle, type Pt } from './scene/nav';
 import { QualityGovernor, TIERS, type QualitySetting, type Tier } from './scene/quality';
@@ -37,17 +38,22 @@ const TAP_MIN = 56;
 /** The "in arms" close-up: how far the camera stands from the cat, and how high it looks (cat units). */
 const CLOSE_DIST = 4.2, CLOSE_LOOK_Y = 1.05;
 
-interface MoodLook { pose: PoseName; closed?: number; happy?: number; angry?: number; half?: number; pupil?: number; tail: number; yaw?: number; lookY?: number; shiver?: number }
+/**
+ * How each mood shows. tail: how lively the tail's sway is; tailUp: carried up like a question
+ * mark (1) or low (-1), standing or walking; ears: how they sit on top of the pose (the angry pose
+ * flattens them itself); fluff: the coat standing up.
+ */
+interface MoodLook { pose: PoseName; closed?: number; happy?: number; angry?: number; half?: number; pupil?: number; tail: number; tailUp?: number; ears?: Ears; fluff?: number; yaw?: number; lookY?: number; shiver?: number }
 const LOOKS: Record<Mood, MoodLook> = {
-  calm: { pose: 'sit', tail: 0.2 },
-  hungry: { pose: 'sit', tail: 0.5, lookY: -0.7, pupil: 1.2 },
+  calm: { pose: 'sit', tail: 0.2, tailUp: 0.35 },
+  hungry: { pose: 'sit', tail: 0.5, tailUp: 0.7, ears: 'alert', lookY: -0.7, pupil: 1.2 },
   // side-on, to look bigger; the pose turns the head back to the player
-  angry: { pose: 'angry', angry: 1, tail: 1, pupil: 0.62, yaw: 1.05 },
-  purr: { pose: 'sit', happy: 1, tail: 0.12, shiver: 1, lookY: -0.25 },
+  angry: { pose: 'angry', angry: 1, tail: 1, fluff: 1, pupil: 0.62, yaw: 1.05 },
+  purr: { pose: 'sit', happy: 1, tail: 0.12, tailUp: 0.6, ears: 'relaxed', shiver: 1, lookY: -0.25 },
   eat: { pose: 'eat', happy: 1, tail: 0.3 },
-  play: { pose: 'bow', tail: 0.85, pupil: 1.32 },
+  play: { pose: 'bow', tail: 0.85, tailUp: 0.4, ears: 'alert', pupil: 1.32 },
   sleep: { pose: 'sleep', closed: 1, tail: 0, yaw: -0.95 },
-  sleepy: { pose: 'sit', tail: 0.08, lookY: 0.55, half: 1, pupil: 0.9 },
+  sleepy: { pose: 'sit', tail: 0.08, tailUp: -0.2, ears: 'droop', lookY: 0.55, half: 1, pupil: 0.9 },
 };
 const REST_YAW = 0.2;   // sitting, the cat is turned a touch to one side: nicer than dead-on
 
@@ -371,6 +377,9 @@ export class Cat3DView {
   aimAt(nx: number | null) { this.playYaw = nx === null ? null : nx * 0.9; }
   pounce(dir: number) { this.cat?.hop(dir); }
   boop() { this.cat?.boop(); }
+  say(voice: Voice) { if (this.ready) this.cat.say(voice); }
+  slowBlink() { if (this.ready) this.cat.slowBlink(); }
+  tilt() { if (this.ready) this.cat.tilt(); }
   setBowl(fill: number) { this.bowl?.setFill(fill); }
   bounceBowl() { this.bowl?.bounce(); }
   /** clean: 0..100, as in the game. */
@@ -439,6 +448,10 @@ export class Cat3DView {
     cat.eyes.angry = look.angry ?? 0;
     cat.tailEnergy = twitchy ? 0.9 : look.tail;
     cat.shiver = look.shiver ?? 0;
+    // stroked too long it puts its ears out to the sides before it scratches
+    cat.ears = twitchy ? 'airplane' : look.ears ?? 'neutral';
+    cat.tailLift = look.tailUp ?? 0;
+    cat.fluff = look.fluff ?? 0;
     const [lx, ly] = this.lookN;
     cat.look(walking ? 0 : lx, walking ? 0 : ly + (look.lookY ?? 0));
     // playing with a toy: a hop now and then where it stands
