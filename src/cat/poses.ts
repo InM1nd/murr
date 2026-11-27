@@ -6,11 +6,13 @@
 
 import * as THREE from 'three';
 
-export type PoseName = 'stand' | 'sit' | 'lie' | 'eat' | 'bow' | 'angry' | 'sleep' | 'stretch' | 'groom' | 'beg' | 'scratch' | 'watch';
+export type PoseName = 'stand' | 'sit' | 'lie' | 'eat' | 'bow' | 'angry' | 'sleep' | 'stretch' | 'groom' | 'beg' | 'scratch' | 'watch'
+  | 'loaf' | 'side' | 'belly' | 'squat';
 type TablePose = 'stand' | 'sit' | 'lie' | 'eat' | 'bow' | 'angry';
 export const FALLBACK: Record<PoseName, TablePose> = {
   stand: 'stand', sit: 'sit', lie: 'lie', eat: 'eat', bow: 'bow', angry: 'angry',
   sleep: 'lie', stretch: 'bow', groom: 'sit', beg: 'sit', scratch: 'stand', watch: 'sit',
+  loaf: 'lie', side: 'lie', belly: 'lie', squat: 'sit',
 };
 export type BoneName =
   | 'root' | 'hips' | 'chest' | 'head' | 'earL' | 'earR'

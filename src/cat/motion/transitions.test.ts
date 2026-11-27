@@ -24,3 +24,16 @@ describe('transitions between poses', () => {
     expect(transitionFor('stand', 'sleep', all)).toEqual({ clip: 'curlup', lands: 'sleep' });
   });
 });
+
+describe('by way of another pose', () => {
+  it('standing to belly up: lies down first, then rolls over', () => {
+    expect(transitionFor('stand', 'belly', all)).toEqual({ clip: 'liedown', lands: 'lie' });
+    expect(transitionFor('lie', 'belly', all)).toEqual({ clip: 'roll', lands: 'belly' });
+    expect(transitionFor('belly', 'stand', all)).toEqual({ clip: 'unroll', lands: 'lie' });
+  });
+
+  it('the loaf is lying: from standing it lies down and then blends', () => {
+    expect(transitionFor('stand', 'loaf', all)).toEqual({ clip: 'liedown', lands: 'lie' });
+    expect(transitionFor('lie', 'loaf', all)).toBeNull();
+  });
+});

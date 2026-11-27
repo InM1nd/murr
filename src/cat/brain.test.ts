@@ -139,11 +139,30 @@ describe('brain', () => {
   });
 
   it('every activity is in the table and named in the list', () => {
-    expect(ACTIVITY_IDS.sort()).toEqual(['beg', 'come', 'eat', 'greet', 'groom', 'litter', 'sit', 'sleep', 'solo-play', 'scratch', 'stretch', 'sunnap', 'wander', 'window', 'zoomies'].sort());
+    expect(ACTIVITY_IDS.sort()).toEqual(['beg', 'belly', 'come', 'eat', 'greet', 'groom', 'litter', 'loaf', 'sit', 'sleep', 'solo-play', 'scratch', 'stretch', 'sunnap', 'wander', 'window', 'zoomies'].sort());
   });
 
   it('it never comes by itself: only when called', () => {
     const rnd = seeded(21);
     for (let i = 0; i < 200; i++) expect(available('come', randomSituation(rnd))).toBe(false);
+  });
+});
+
+describe('resting poses', () => {
+  const base = (over: Partial<Situation>): Situation => ({
+    stats: { satiety: 80, fun: 80, clean: 80, rest: 80, mood: 80 }, asleep: false, lightsOn: true, bowl: 1, tod: 'day',
+    sunny: false, slots: {}, sinceWake: Infinity, greetDue: false, sinceMeal: Infinity, sinceLitter: Infinity, ...over,
+  });
+
+  it('rolls over belly up only for a player it trusts, in a good mood', () => {
+    expect(available('belly', base({ trust: 80 }))).toBe(true);
+    expect(available('belly', base({ trust: 20 }))).toBe(false);
+    expect(available('belly', base({}))).toBe(false);
+    expect(available('belly', base({ trust: 80, stats: { satiety: 80, fun: 80, clean: 80, rest: 80, mood: 30 } }))).toBe(false);
+  });
+
+  it('a tired cat does not loaf about: it goes to bed', () => {
+    expect(available('loaf', base({}))).toBe(true);
+    expect(available('loaf', base({ stats: { satiety: 80, fun: 80, clean: 80, rest: 20, mood: 80 } }))).toBe(false);
   });
 });

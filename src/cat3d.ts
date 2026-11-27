@@ -65,6 +65,8 @@ const JAW_OPEN = 0.3, TILT = 0.3;
 const FLUFF_DEPTH = 0.9;
 /** Stroked this long without a break (s), it starts kneading. */
 const KNEAD_AFTER = 2.5;
+/** A little thing done over a pose comes in and goes out over this long (s). */
+const ONCE_EASE = 0.2;
 const smooth01 = (v: number) => { const k = clamp(v, 0, 1); return k * k * (3 - 2 * k); };
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -149,6 +151,8 @@ export class Cat3D {
   private slowT = -1;
   private tiltT = -1; private tiltSide = 1;
   /** Being stroked: when the last stroke came, how much the body gives itself to it, how long it has gone on. */
+  /** The little thing it is doing over its pose, if any (play). */
+  private once: { clip: string; t: number; dur: number } | null = null;
   private strokedAt = -10; private strokeNow = 0; private strokeFor = 0;
   poseName: PoseName = 'stand';
 
@@ -421,6 +425,13 @@ export class Cat3D {
   }
   hop(dir = 0) { this.jump = 0; this.jumpDir = dir; }
   boop() { this.squash = 0; }
+  /**
+   * Do a little thing over the pose it is in (a clip made from that pose and back, moves.py ONCE):
+   * scratch an ear, shake, dig, bat a toy. Ignored if the cat has no such clip or is on the move.
+   */
+  play(clip: string) {
+    if (this.clips?.has(clip) && this.walk < 0.3 && !this.trans) this.once = { clip, t: 0, dur: this.clips.duration(clip) };
+  }
   /** Meow, hiss, yawn, lick…: the mouth (and with it the jaw, the head, the eyes) for that sound. */
   say(voice: Voice) { this.voice = { kind: voice, t: 0 }; }
   /** The slow blink: the cat's way of saying it trusts you. */
@@ -456,9 +467,18 @@ export class Cat3D {
         this.mix[tr.lands] = (this.mix[tr.lands] ?? 0) + (this.mix[tr.clip] ?? 0);
         delete this.mix[tr.clip];
         this.trans = null;
-        this.goal = this.poseName;                 // the family pose → the exact one (sit → watch), if they differ
-        this.blendSpeed = 1 / TRANS_OUT;
-        this.clips!.restart(this.poseName);
+        // landed on the way somewhere else (lying down, then rolling onto its back): the next leg
+        const next = transitionFor(tr.lands, this.poseName, (c) => this.clips!.has(c));
+        if (next && next.clip !== tr.clip) {
+          this.trans = { clip: next.clip, t: 0, dur: this.clips!.duration(next.clip), lands: next.lands };
+          this.clips!.seek(next.clip, 0);
+          this.goal = next.clip;
+          this.blendSpeed = 1 / TRANS_IN;
+        } else {
+          this.goal = this.poseName;               // the family pose → the exact one (sit → watch), if they differ
+          this.blendSpeed = 1 / TRANS_OUT;
+          this.clips!.restart(this.poseName);
+        }
       }
     }
     let sum = 0;
@@ -468,7 +488,17 @@ export class Cat3D {
       if (next > 0) this.mix[p] = next; else delete this.mix[p];
       sum += next;
     }
-    const w = this.walk, still = (1 - w) * (1 - hop), out: Record<string, number> = {};
+    // a little thing it does now and then (scratching an ear, a shake): laid over the pose, in and out quickly
+    let onceW = 0;
+    const once = this.once;
+    if (once) {
+      once.t += dt;
+      this.clips!.seek(once.clip, once.t / once.dur);
+      onceW = this.walk > 0.3 || once.t >= once.dur ? 0 : Math.min(1, once.t / ONCE_EASE, (once.dur - once.t) / ONCE_EASE);
+      if (onceW <= 0 && once.t > ONCE_EASE) this.once = null;
+    }
+    const w = this.walk, still = (1 - w) * (1 - hop) * (1 - onceW), out: Record<string, number> = {};
+    if (once) out[once.clip] = onceW * (1 - hop);
     for (const [p, k] of Object.entries(this.mix)) out[p] = (k / (sum || 1)) * still;
     // one stride for all the gaits: it moves on by the ground covered over the (mixed) stride length
     let stride = 0, mixed = 0;
@@ -587,7 +617,7 @@ export class Cat3D {
     this.group.scale.set(sx, sy, sx);
     // standing (and turning or shuffling on the spot), its paws keep to footholds on the floor; on the move
     // the gaits' clips place them, in step with the body (they were made on the same leg rules)
-    const onFeet = this.poseName === 'stand' && !this.trans && this.jump < 0 ? 1 - this.walk : 0;
+    const onFeet = this.poseName === 'stand' && !this.trans && !this.once && this.jump < 0 ? 1 - this.walk : 0;
     this.legsW += (onFeet - this.legsW) * (1 - Math.exp(-dt * 8));
     this.legs?.update(dt, this.legsW);
   }

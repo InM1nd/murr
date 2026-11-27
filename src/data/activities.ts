@@ -6,7 +6,7 @@ import type { StatKey } from '../save/schema';
 
 export type ActivityId =
   | 'sit' | 'wander' | 'stretch' | 'sunnap' | 'eat' | 'sleep' | 'greet'
-  | 'groom' | 'window' | 'scratch' | 'solo-play' | 'beg' | 'litter' | 'zoomies' | 'come';
+  | 'groom' | 'window' | 'scratch' | 'solo-play' | 'beg' | 'litter' | 'zoomies' | 'come' | 'loaf' | 'belly';
 export type DayPart = 'day' | 'eve' | 'night';
 
 export interface ActivityDef {
@@ -69,6 +69,16 @@ export const ACTIVITIES: Record<ActivityId, ActivityDef> = {
   /** A mad dash round the room, in the evening and when it has energy to spare. */
   /** Comes to where the player tapped the floor ("кис-кис") and sits there; never chosen by the brain itself. */
   come: { base: 0, tod: ALWAYS, ms: [4000, 6000], cooldownMs: 0, gives: { mood: 1 } },
+  /**
+   * Settles down as a loaf where it is: paws tucked under, a rest without going to bed; more in the
+   * evening. Not for a tired cat (BRAIN.loafMinRest): that one goes to its bed.
+   */
+  loaf: { base: 0.45, tod: { day: 0.8, eve: 1.3, night: 0.6 }, ms: [15_000, 40_000], cooldownMs: 60_000, gives: { rest: 1 } },
+  /**
+   * Comes to the front, lies down and rolls onto its back, belly up — only for a player it
+   * trusts (BRAIN.bellyTrust), and when it is in a good mood (BRAIN.bellyMood).
+   */
+  belly: { base: 0.5, tod: { day: 1, eve: 1, night: 0.3 }, ms: [6000, 12_000], cooldownMs: 3 * 60_000, gives: { mood: 2 } },
   zoomies: { base: 0.6, need: { stat: 'fun', full: 40, empty: 90 }, tod: { day: 0.3, eve: 1.2, night: 0.1 }, ms: [4000, 6000], cooldownMs: 5 * 60_000, gives: { fun: 2, rest: -3 } },
 };
 
@@ -99,6 +109,10 @@ export const BRAIN = {
   litterAfterMeal: [90_000, 20 * 60_000] as [number, number],
   /** Playing alone and zoomies need at least this much rest. */
   playMinRest: 20, zoomiesMinRest: 40,
+  /** Belly up only for a player it trusts this much, and in at least this good a mood. */
+  bellyTrust: 60, bellyMood: 60,
+  /** Below this rest the cat does not loaf about: it goes to bed. */
+  loafMinRest: 35,
   /** How many far corners a zoomies dash runs through. */
   zoomiesLegs: 3,
 };

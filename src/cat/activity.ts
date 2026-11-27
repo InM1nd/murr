@@ -26,6 +26,8 @@ export interface ActLook {
   tail?: number;
   /** Hop now and then where it stands (playing with a toy). */
   hops?: boolean;
+  /** Little things it does now and then while it holds the pose (clips made from that pose: moves.py ONCE). */
+  moves?: string[];
 }
 
 /** The cat's body as the activities see it (Cat3DView implements it). */
@@ -62,21 +64,23 @@ export type World = Omit<Situation, 'sinceWake' | 'greetDue' | 'sinceMeal' | 'si
 export type Phase = 'go' | 'enter' | 'loop' | 'exit';
 
 const LOOKS: Record<ActivityId, ActLook> = {
-  sit: { pose: 'sit' },
+  sit: { pose: 'sit', moves: ['earscratch'] },
   wander: { pose: 'stand', yaw: 'keep' },
   stretch: { pose: 'stretch', yaw: 'keep' },
-  sunnap: { pose: 'lie', closed: 1, yaw: -0.95, tail: 0.05 },
+  sunnap: { pose: 'side', closed: 1, yaw: -0.95, tail: 0.05 },       // on its side in the sun
   eat: { pose: 'eat', yaw: SLOTS.bowl, happy: 1 },
   sleep: { pose: 'stand', yaw: 'keep' },
   greet: { pose: 'sit', yaw: 0, happy: 1, tail: 0.9 },
   groom: { pose: 'groom', yaw: 0.35 },
   window: { pose: 'watch', yaw: Math.PI, tail: 0.35 },          // its back to the room, the tail swaying
   scratch: { pose: 'scratch', yaw: SLOTS.tree },
-  'solo-play': { pose: 'bow', yaw: SLOTS.toys, tail: 0.8, hops: true },
+  'solo-play': { pose: 'bow', yaw: SLOTS.toys, tail: 0.8, hops: true, moves: ['bat'] },
   beg: { pose: 'beg', yaw: 0, tail: 0.5 },                       // facing the player
-  litter: { pose: 'sit', yaw: 0.4, tail: 0.1 },
+  litter: { pose: 'squat', yaw: 0.4, tail: 0.1, moves: ['dig'] },   // crouched, then it buries it
   zoomies: { pose: 'stand', yaw: 'keep' },
   come: { pose: 'sit', yaw: 0, tail: 0.7 },                     // sits where it was called, looking at you
+  loaf: { pose: 'loaf', yaw: 0.3, tail: 0.1 },
+  belly: { pose: 'belly', yaw: 0.2, happy: 1, tail: 0.3 },         // rolled over by your feet: trust
 };
 
 /** Does this activity treat a lack of `stat`? (Zoomies need fun the other way round: they treat nothing.) */
@@ -129,6 +133,7 @@ export function createLife(rnd: () => number) {
       case 'eat': return spotAt('bowl');
       case 'sleep': return spotAt('bed');
       case 'greet': return spotAt('front');
+      case 'belly': return spotAt('front');     // by the player's feet
       case 'window': return spotAt('window');
       case 'scratch': return besideSlot('tree');
       case 'solo-play': return besideSlot('toys');

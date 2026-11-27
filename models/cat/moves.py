@@ -15,7 +15,7 @@ import math
 from mathutils import Quaternion, Vector
 
 import kinematics as K
-from poses import LIE, SIT, SLEEP, STAND, add, pose, sequence
+from poses import BELLY, BOW, LIE, SIDE, SIT, SLEEP, SQUAT, STAND, add, pose, sequence
 
 RUN_SPEED = 3.4          # cat units per second; the game runs at this speed (cat/motion/pace.ts GAIT_SPEED)
 RUN_FRAMES = 12          # one stride, at 30 frames a second: 0.4 s
@@ -314,8 +314,96 @@ def jump(t):
     return placed
 
 
+# onto its side and its back, and back again (spec 10, stage D)
+flop = lambda t: blend(LIE, SIDE, t, REAR_FIRST)                # the rump rolls over first, the head follows
+unflop = lambda t: blend(SIDE, LIE, t, FRONT_FIRST)
+roll = then(flop, lambda t: blend(SIDE, BELLY, t, FRONT_FIRST), 0.5)
+unroll = then(lambda t: blend(BELLY, SIDE, t, REAR_FIRST), unflop, 0.5)
+
+
 # name → (frames, function of t 0..1): the transitions the game plays between still poses
 TRANSITIONS = {
     'sitdown': (24, sitdown), 'standup': (18, standup), 'liedown': (30, liedown), 'getup': (24, getup),
     'sit2lie': (24, sit2lie), 'lie2sit': (24, lie2sit), 'curlup': (45, curlup), 'uncurl': (33, uncurl),
+    'flop': (27, flop), 'unflop': (24, unflop), 'roll': (42, roll), 'unroll': (36, unroll),
+}
+
+
+# ---------------------------------------------------------------- little things it does now and then
+#
+# Each starts and ends exactly in the pose it is done from, so the game can lay it over that pose
+# and take it away again without a jump. Paws that stay down are kept on their spots by the leg
+# rules; the paw that does the work follows a path of its own.
+
+def hold(t, a, b, c, d):
+    """Up from a to b, held, down from c to d (shares of the move)."""
+    return smooth((t - a) / (b - a)) * (1 - smooth((t - c) / (d - c)))
+
+
+def with_paws(base, body, moving, t_in):
+    """`body` with the paws of `base` kept where they stand, and the paws in `moving` ({leg: (spot, toe turn)}) sent
+    to their spots; the rules hold only while `t_in` (0..1) is up, the table's legs elsewhere."""
+    at = K.paws(base)
+    feet = {leg: at[leg] for leg in K.LEGS}
+    turn = {}
+    for leg, (spot, toe) in moving.items():
+        feet[leg] = spot
+        turn[leg] = toe
+    placed = K.solve(body, feet, turn)
+    for leg in K.LEGS:
+        for part in 'ULP':
+            n = leg + part
+            placed['rot'][n] = body['rot'].get(n, Quaternion()).slerp(placed['rot'][n], t_in)
+    return placed
+
+
+def earscratch(t):
+    """Sitting, the left hind paw comes up to the ear and scratches fast; the head leans down into it."""
+    e = hold(t, 0, 0.22, 0.78, 1)
+    body = add(SIT, root=(0, 0, 0.1 * e), neck=(0.22 * e, 0.2 * e, -0.3 * e), head=(0.1 * e, 0.1 * e, -0.1 * e))
+    pos, _ = K.fk(body)
+    ear = pos['earL']
+    rest = K.paws(SIT)['hl']
+    scratch = 0.035 * math.sin(t * 2 * math.pi * 7) * hold(t, 0.25, 0.32, 0.7, 0.76)
+    spot = rest.lerp(ear + Vector((0.02, -0.2 + scratch, -0.1)), e)
+    return with_paws(SIT, body, {'hl': (spot, Quaternion((1, 0, 0), -1.0 * e))}, smooth(t / 0.12) * (1 - smooth((t - 0.88) / 0.12)))
+
+
+def dig(t):
+    """In the litter box: one front paw scrapes the sand back twice, then the other once."""
+    def scrape(k):                                         # 0..1 of one scrape → (forward, up)
+        if k < 0.35:                                       # reaching forward, lifted
+            s = smooth(k / 0.35)
+            return 0.13 * s, 0.06 * math.sin(math.pi * s)
+        s = smooth((k - 0.35) / 0.65)                      # pulled back along the sand
+        return 0.13 - 0.25 * s, 0.0
+    at = K.paws(SQUAT)
+    moving = {}
+    for leg, a, b in (('fl', 0.0, 0.33), ('fl', 0.33, 0.66), ('fr', 0.66, 1.0)):
+        if a <= t < b:
+            f, u = scrape((t - a) / (b - a))
+            moving[leg] = (at[leg] + Vector((0, u, f)), Quaternion((1, 0, 0), -0.3 * u / 0.06))
+    body = add(SQUAT, neck=(0.25 * hold(t, 0, 0.1, 0.9, 1), 0, 0))     # it looks down at what it is doing
+    return with_paws(SQUAT, body, moving, smooth(t / 0.06) * (1 - smooth((t - 0.94) / 0.06)))
+
+
+def bat(t):
+    """In the play bow, a swipe with the right front paw: up, out, and down again."""
+    home = K.paws(BOW)['fr']
+    up = Vector((0, 0.28, 0.05))
+    out = Vector((-0.02, 0.07, 0.34))
+    if t < 0.35:
+        spot = home + up * smooth(t / 0.35)
+    elif t < 0.6:
+        spot = home + up.lerp(out, smooth((t - 0.35) / 0.25))
+    else:
+        spot = home + out * (1 - smooth((t - 0.6) / 0.4))
+    toe = Quaternion((1, 0, 0), -0.6 * hold(t, 0.1, 0.4, 0.7, 1))
+    body = add(BOW, chest=(-0.08 * hold(t, 0.2, 0.45, 0.6, 1), 0, 0))
+    return with_paws(BOW, body, {'fr': (spot, toe)}, smooth(t / 0.08) * (1 - smooth((t - 0.92) / 0.08)))
+
+
+# name → (frames, function of t 0..1, the pose it is done from)
+ONCE = {
+    'earscratch': (48, earscratch, 'sit'), 'dig': (60, dig, 'squat'), 'bat': (21, bat, 'bow'),
 }

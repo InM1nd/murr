@@ -11,7 +11,7 @@ from mathutils import Quaternion, Vector
 import kinematics
 import moves
 import poses
-from poses import ANGRY, BOW, EAT, LIE, SIT, SLEEP, STAND, WATCH, beg, groom, scratch, stretch
+from poses import ANGRY, BELLY, BOW, EAT, LIE, LOAF, SIDE, SIT, SLEEP, SQUAT, STAND, WATCH, beg, groom, scratch, stretch
 
 FPS = 30
 
@@ -20,15 +20,16 @@ FPS = 30
 # (the game restarts it when the cat takes it up, and holds the jump where it wants it)
 CLIPS = {
     'stand': STAND, 'sit': SIT, 'lie': LIE, 'eat': EAT, 'bow': BOW, 'angry': ANGRY,
-    'sleep': SLEEP, 'watch': WATCH,
+    'sleep': SLEEP, 'watch': WATCH, 'loaf': LOAF, 'side': SIDE, 'belly': BELLY, 'squat': SQUAT,
     'walk': (moves.WALK_FRAMES, moves.walk), 'sneak': (moves.SNEAK_FRAMES, moves.sneak), 'trot': (moves.TROT_FRAMES, moves.trot),
     'run': (moves.RUN_FRAMES, moves.run), 'groom': (36, groom), 'beg': (60, beg), 'scratch': (16, scratch),
     'stretch': (81, stretch, 't'), 'jump': (moves.JUMP_FRAMES, moves.jump, 't'),
     **{name: (frames, fn, 't') for name, (frames, fn) in moves.TRANSITIONS.items()},
+    **{name: (frames, fn, 't') for name, (frames, fn, _) in moves.ONCE.items()},
 }
 
 # for the pictures: which frames of each clip to show (the first is clip-<name>-*, then clip-<name>2-*, …)
-SHOW = {'walk': [4, 9], 'sneak': [7], 'trot': [3], 'run': [3, 8], 'groom': [6], 'beg': [15], 'scratch': [4], 'jump': [5, 8, 12, 16], 'stretch': [25, 58],
+SHOW = {'walk': [4, 9], 'earscratch': [24], 'dig': [6], 'bat': [12], 'roll': [20], 'sneak': [7], 'trot': [3], 'run': [3, 8], 'groom': [6], 'beg': [15], 'scratch': [4], 'jump': [5, 8, 12, 16], 'stretch': [25, 58],
         'sitdown': [10], 'standup': [8], 'liedown': [14], 'getup': [10], 'sit2lie': [12], 'lie2sit': [12], 'curlup': [16, 32], 'uncurl': [10, 22]}
 
 # what the game needs to know about the clips (written to cat.json): the speed each gait was made for,

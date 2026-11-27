@@ -151,15 +151,22 @@ describe('the cat on its own', () => {
     expect(life.state().id).toBeNull();
   });
 
-  it('a few minutes after a meal it uses the litter box, then washes', () => {
-    const life = createLife(seeded(15)), h = fakeHost({}, { satiety: 80 }), b = fakeBody();
-    for (let t = 0; t < 3000; t += STEP) { h.other = true; life.update(t, world(h, { eating: true }), h, b); }
-    h.other = false;
-    const seen = live(life, h, b, 4 * 60_000, 3000).map((s) => s.id);
-    const box = seen.indexOf('litter');
-    expect(box, seen.join(' ')).toBeGreaterThanOrEqual(0);
-    expect(seen.slice(box + 1, box + 3), seen.join(' ')).toContain('groom');
-    expect(h.given).toContainEqual({ clean: -5 });
+  it('a few minutes after a meal it uses the litter box, and washes next to it', () => {
+    // Washing is boosted after the box and after a meal, and the box comes a minute or two after the
+    // meal: often the cat has just washed when it goes to the box, and grooming is then on its cooldown.
+    // So: a wash just before or just after the box, in most lives.
+    let washed = 0;
+    for (let seed = 15; seed < 25; seed++) {
+      const life = createLife(seeded(seed)), h = fakeHost({}, { satiety: 80 }), b = fakeBody();
+      for (let t = 0; t < 3000; t += STEP) { h.other = true; life.update(t, world(h, { eating: true }), h, b); }
+      h.other = false;
+      const seen = live(life, h, b, 4 * 60_000, 3000).map((s) => s.id);
+      const box = seen.indexOf('litter');
+      expect(box, seen.join(' ')).toBeGreaterThanOrEqual(0);
+      expect(h.given).toContainEqual({ clean: -5 });
+      if ([...seen.slice(Math.max(0, box - 2), box), ...seen.slice(box + 1, box + 3)].includes('groom')) washed++;
+    }
+    expect(washed).toBeGreaterThanOrEqual(8);
   });
 
   it('zoomies are a run through several far corners', () => {

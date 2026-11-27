@@ -218,8 +218,52 @@ SCRATCH = pose(   # up on its hind legs, front paws on a post in front of it
 # plant() bends those legs so the paws stand on the floor where the table put them (forward,
 # back, apart), however the body above is turned. The tables alone left the paws of the eating
 # cat deep under the floor and the arched cat's on tiptoe in the air.
+# Resting poses (spec 10, stage D).
+
+# The loaf: lying upright with every paw tucked out of sight under the body, head up, the tail
+# wrapped round. The legs are given straight down here; plant() folds them under the body to the
+# floor (elbows back, knees forward), which is exactly how a loafing cat's legs lie.
+LOAF = pose(
+    y=-0.4,
+    root=(0.02, 0, 0), neck=(0.45, 0, 0),
+    earL=(0.05, 0, 0.08), earR=(0.05, 0, -0.08),
+    tail=(0.02, [(-26, 30), (-12, 70), (-4, 105), (0, 135), (0, 160)]),
+)
+
+# On its side in the sun: rolled over onto its right side, legs out loose, the head resting with
+# the face turned back up a little, the tail out behind along the floor.
+SIDE = pose(
+    y=-0.5,
+    root=(0, 0, 1.3), hips=(0, -0.1, 0), chest=(0.05, 0.08, 0), neck=(0.15, 0, -0.55), head=(0.1, 0, -0.2),
+    flU=(-0.55, 0, 0.1), frU=(-0.35, 0, -0.05), flL=(0.45, 0, 0), frL=(0.3, 0, 0), flP=(0.3, 0, 0), frP=(0.2, 0, 0),
+    hlU=(-0.45, 0, -0.1), hrU=(-0.3, 0, 0.05), hlL=(0.5, 0, 0), hrL=(0.35, 0, 0), hlP=(0.3, 0, 0), hrP=(0.2, 0, 0),
+    earL=(0.15, 0, 0.1), earR=(0.15, 0, -0.1),
+    tail=(0, [(-6, 10), (-4, 20), (-2, 28), (0, 34), (0, 38)]),
+)
+
+# Belly up: on its back (twisted a little onto the right side, as cats lie), front paws curled
+# over the chest, hind legs loose and apart, the head turned on its side towards you. Trust.
+BELLY = pose(
+    y=-0.47,
+    root=(0, 0, 2.6), hips=(0, -0.15, 0), neck=(0.1, 0, -1.25), head=(0, 0.1, -0.35),
+    flU=(-1.0, 0, 0.15), frU=(-0.85, 0, -0.15), flL=(1.35, 0, 0), frL=(1.2, 0, 0), flP=(0.9, 0, 0), frP=(0.8, 0, 0),
+    hlU=(-0.75, 0, -0.4), hrU=(-0.6, 0, 0.4), hlL=(0.55, 0, 0), hrL=(0.45, 0, 0), hlP=(0.4, 0, 0), hrP=(0.3, 0, 0),
+    earL=(0.2, 0, 0.15), earR=(0.2, 0, -0.15),
+    tail=(0, [(-4, -20), (-2, -40), (0, -60), (0, -75), (0, -85)]),
+)
+
+# Crouched in the litter box: hind legs folded deep, the rump low, front legs straight, the tail
+# held straight out behind and up off the sand, the head up and alert.
+SQUAT = pose(
+    y=-0.17,
+    root=(-0.3, 0, 0), hips=(0.2, 0, 0), chest=(0.05, 0, 0), neck=(0.35, 0, 0),
+    flU=(0.25, 0, 0), frU=(0.25, 0, 0),
+    earL=(-0.1, 0, 0.1), earR=(-0.1, 0, -0.1),
+    tail=(-0.3, [(18, 0), (22, 0), (24, 0), (22, 0), (18, 0)]),
+)
+
 STANDING = [(EAT, LEGS), (BOW, LEGS), (ANGRY, LEGS), (STRETCH_FRONT, LEGS), (STRETCH_BACK, ['fl', 'fr', 'hr']),
-            (SCRATCH, ['hl', 'hr'])]
+            (SCRATCH, ['hl', 'hr']), (LOAF, LEGS), (SQUAT, LEGS)]
 
 
 def plant(kin):

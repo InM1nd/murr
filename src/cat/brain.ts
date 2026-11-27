@@ -29,6 +29,8 @@ export interface Situation {
   sinceMeal: number;
   /** ms since it last used the litter box; Infinity if not lately. */
   sinceLitter: number;
+  /** How much it trusts the player (0..100); unknown counts as none. */
+  trust?: number;
 }
 
 /** What the brain remembers between decisions. */
@@ -60,6 +62,8 @@ export function available(id: ActivityId, s: Situation): boolean {
     case 'litter': return !!s.slots.litter && s.sinceMeal >= BRAIN.litterAfterMeal[0] && s.sinceMeal <= BRAIN.litterAfterMeal[1];
     case 'zoomies': return s.lightsOn && s.stats.rest >= BRAIN.zoomiesMinRest;
     case 'come': return false;            // only when called (activity.ts, come)
+    case 'loaf': return s.stats.rest >= BRAIN.loafMinRest;
+    case 'belly': return s.lightsOn && (s.trust ?? 0) >= BRAIN.bellyTrust && s.stats.mood >= BRAIN.bellyMood;
   }
 }
 

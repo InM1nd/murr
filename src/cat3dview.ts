@@ -32,6 +32,8 @@ const BOX_UNIT = 136;
 const RUN_FROM = 2.6, RUN_UNTIL = 0.8;
 /** On the move the body faces this far along the path (units); setting off further round than TURN_FIRST (radians), it turns on the spot first. */
 const LOOK_AHEAD = 0.45, TURN_FIRST = 0.7;
+/** The little moves of an activity's pose come every MOVE_EVERY seconds (random in the range), once it has held the pose MOVE_SETTLE s. */
+const MOVE_EVERY = [3, 8], MOVE_SETTLE = 1.6;
 /** The care things a tap can use, how tall each is (cat units), and the smallest touch area (stage px). */
 export type TapThing = 'bowl' | 'litter' | 'bed' | 'lamp';
 const TAP_THINGS: TapThing[] = ['bowl', 'litter', 'bed', 'lamp'];
@@ -108,6 +110,8 @@ export class Cat3DView {
   private speedNow = 0;
   /** When the next hop comes while the activity asks for hops (playing with a toy), s of the frame clock. */
   private nextHop = 0;
+  /** When the next little move comes (s of the frame clock), and since when the cat has stood still in its pose. */
+  private nextMove = 0; private settledAt = 0;
   private clock = 0;
   /** The room camera, and how far it has moved into the close-up (0 room … 1 close-up). */
   private roomPos = new THREE.Vector3();
@@ -477,6 +481,12 @@ export class Cat3DView {
     // playing with a toy: a hop now and then where it stands
     this.clock += dt;
     if (act?.hops && !walking && this.clock > this.nextHop) { cat.hop(0); this.nextHop = this.clock + 1.2 + Math.random() * 1.6; }
+    // and the little things it does in the pose now and then (scratching an ear, digging in the box, batting a toy)
+    if (act?.moves?.length && !walking && this.clock > this.nextMove) {
+      if (this.clock - this.settledAt > MOVE_SETTLE) cat.play(act.moves[Math.floor(Math.random() * act.moves.length)]);
+      this.nextMove = this.clock + MOVE_EVERY[0] + Math.random() * (MOVE_EVERY[1] - MOVE_EVERY[0]);
+    }
+    if (walking || !act?.moves) this.settledAt = this.clock;
     cat.update(dt);
     this.bowl?.update(dt);
     this.catBlob.position.set(this.pos.x, 0.02, this.pos.z);

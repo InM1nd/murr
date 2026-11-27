@@ -22,6 +22,31 @@ export function constantValue(values, n, eps = 1e-5) {
   return Array.from(values.slice(0, n));
 }
 
+/**
+ * The keys worth keeping (indices) of a channel: a key goes if the line between the keys kept
+ * on either side of it passes within `eps` of it (and of every key dropped in between) — the
+ * clips are keyed on every frame, and most of their motion is smooth enough for far fewer.
+ * `times`: one per key; `values`: `n` numbers per key.
+ */
+export function keptKeys(times, values, n, eps = 0.0015) {
+  const keep = [0];
+  let a = 0;
+  for (let b = 2; b < times.length; b++) {
+    // could the line from key a to key b stand for every key between them?
+    let fits = true;
+    for (let k = a + 1; k < b && fits; k++) {
+      const t = (times[k] - times[a]) / (times[b] - times[a]);
+      for (let c = 0; c < n; c++) {
+        const v = values[a * n + c] + (values[b * n + c] - values[a * n + c]) * t;
+        if (Math.abs(v - values[k * n + c]) > eps) { fits = false; break; }
+      }
+    }
+    if (!fits) { keep.push(b - 1); a = b - 1; }
+  }
+  if (times.length > 1) keep.push(times.length - 1);
+  return keep;
+}
+
 /** A rotation (x, y, z, w) that is no turn at all. */
 export const isRest = (q, eps = 1e-5) => Math.abs(q[0]) < eps && Math.abs(q[1]) < eps && Math.abs(q[2]) < eps && Math.abs(Math.abs(q[3]) - 1) < eps;
 
@@ -42,23 +67,37 @@ export function slimAnimations(file) {
     const start = bin.byteOffset + (view.byteOffset ?? 0) + (acc.byteOffset ?? 0);
     return { n, values: new Float32Array(bin.buffer.slice(start, start + acc.count * n * 4)) };
   };
-  // new one-key accessors, their bytes kept aside until the buffer is laid out again
+  // new accessors, their bytes kept aside until the buffer is laid out again
   const extra = new Map();          // buffer view index → bytes
-  const oneKey = (numbers, type) => {
+  const SIZE = { SCALAR: 1, VEC3: 3, VEC4: 4 };
+  const accessorOf = (numbers, type) => {
     const bytes = Buffer.from(new Float32Array(numbers).buffer);
     json.bufferViews.push({ buffer: 0, byteLength: bytes.length });
     extra.set(json.bufferViews.length - 1, bytes);
-    json.accessors.push({ bufferView: json.bufferViews.length - 1, componentType: 5126, count: 1, type,
-      ...(type === 'SCALAR' ? { min: numbers, max: numbers } : {}) });
+    json.accessors.push({ bufferView: json.bufferViews.length - 1, componentType: 5126, count: numbers.length / SIZE[type], type,
+      ...(type === 'SCALAR' ? { min: [Math.min(...numbers)], max: [Math.max(...numbers)] } : {}) });
     return json.accessors.length - 1;
   };
+  const oneKey = accessorOf;
   let zero = -1;                    // one shared time key at 0
   for (const anim of json.animations) {
     const channels = anim.channels.filter((c) => {
       if (!keepChannel(json, c)) return false;
       const s = anim.samplers[c.sampler], out = floats(s.output);
       const v = out && constantValue(out.values, out.n);
-      if (!v) return true;
+      if (!v) {
+        // moving: only the keys the motion needs
+        const times = out && (s.interpolation ?? 'LINEAR') === 'LINEAR' ? floats(s.input) : null;
+        if (times && times.values.length === out.values.length / out.n) {
+          const keep = keptKeys(times.values, out.values, out.n);
+          if (keep.length < times.values.length) {
+            const t = keep.map((k) => times.values[k]);
+            const vals = keep.flatMap((k) => Array.from(out.values.slice(k * out.n, (k + 1) * out.n)));
+            anim.samplers[c.sampler] = { ...s, input: accessorOf(t, 'SCALAR'), output: accessorOf(vals, out.n === 4 ? 'VEC4' : 'VEC3') };
+          }
+        }
+        return true;
+      }
       if (c.target.path === 'rotation' && isRest(v)) return false;           // at rest all through: the player's default
       if (zero < 0) zero = oneKey([0], 'SCALAR');
       anim.samplers[c.sampler] = { ...s, input: zero, output: oneKey(v, out.n === 4 ? 'VEC4' : 'VEC3'), interpolation: 'LINEAR' };
@@ -79,25 +118,40 @@ export function slimAnimations(file) {
   for (const s of json.skins ?? []) if (s.inverseBindMatrices !== undefined) usedAcc.add(s.inverseBindMatrices);
   for (const a of json.animations) for (const s of a.samplers) { usedAcc.add(s.input); usedAcc.add(s.output); }
   const accOrder = [...usedAcc].sort((x, y) => x - y), accMap = new Map(accOrder.map((a, i) => [a, i]));
-  const accessors = accOrder.map((a) => json.accessors[a]);
-  const viewOrder = [...new Set(accessors.map((a) => a.bufferView))].sort((x, y) => x - y), viewMap = new Map(viewOrder.map((v, i) => [v, i]));
+  const animAcc = new Set(json.animations.flatMap((a) => a.samplers.flatMap((s) => [s.input, s.output])));
+  const accessors = accOrder.map((a) => ({ ...json.accessors[a] }));
+  const meshViews = [...new Set(accOrder.filter((a) => !animAcc.has(a)).map((a) => json.accessors[a].bufferView))].sort((x, y) => x - y);
+  const viewMap = new Map(meshViews.map((v, i) => [v, i]));
+  const viewBytes = (v) => { const view = json.bufferViews[v]; return extra.get(v) ?? bin.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength); };
 
-  // lay the kept views out again, each on a 4-byte boundary
+  // lay the mesh's views out again, each on a 4-byte boundary; then every clip's numbers in one
+  // view of their own (a view per channel cost more in the description than in the numbers)
   const parts = [];
   let at = 0;
-  const views = viewOrder.map((v) => {
-    const view = json.bufferViews[v];
-    const bytes = extra.get(v) ?? bin.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength);
-    const pad = (4 - (at % 4)) % 4;
-    if (pad) { parts.push(Buffer.alloc(pad)); at += pad; }
-    const out = { ...view, byteOffset: at };
-    parts.push(bytes);
-    at += bytes.length;
+  const align = () => { const pad = (4 - (at % 4)) % 4; if (pad) { parts.push(Buffer.alloc(pad)); at += pad; } };
+  const views = meshViews.map((v) => {
+    align();
+    const bytes = viewBytes(v), out = { ...json.bufferViews[v], byteOffset: at };
+    parts.push(bytes); at += bytes.length;
     return out;
   });
+  align();
+  const animStart = at, animView = views.length;
+  const SIZES = { SCALAR: 1, VEC3: 3, VEC4: 4 };
+  accOrder.forEach((a, i) => {
+    const acc = accessors[i];
+    if (!animAcc.has(a)) { acc.bufferView = viewMap.get(acc.bufferView); return; }
+    const len = acc.count * SIZES[acc.type] * 4, from = acc.byteOffset ?? 0;
+    const bytes = viewBytes(acc.bufferView).subarray(from, from + len);
+    align();
+    acc.bufferView = animView;
+    acc.byteOffset = at - animStart;
+    parts.push(bytes); at += bytes.length;
+  });
+  if (at > animStart) views.push({ buffer: 0, byteOffset: animStart, byteLength: at - animStart });
   const newBin = Buffer.concat([...parts, Buffer.alloc((4 - (at % 4)) % 4)]);
   json.bufferViews = views;
-  json.accessors = accessors.map((a) => ({ ...a, bufferView: viewMap.get(a.bufferView) }));
+  json.accessors = accessors;
   json.buffers[0].byteLength = newBin.length;
   const re = (i) => accMap.get(i);
   for (const m of json.meshes ?? []) for (const p of m.primitives) {

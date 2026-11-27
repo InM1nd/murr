@@ -59,7 +59,7 @@ export function createCatLife(ctx: Ctx) {
   function world(): World {
     const care = game.s.care, tod = timeOfDay();
     return {
-      stats: care.stats, asleep: care.asleep, lightsOn: care.lightsOn, bowl: care.bowl, eating: game.activity?.kind === 'eat',
+      stats: care.stats, asleep: care.asleep, lightsOn: care.lightsOn, bowl: care.bowl, eating: game.activity?.kind === 'eat', trust: care.trust,
       tod, sunny: tod === 'day' && shared.weather !== 'rain', slots: game.s.room.slots,
     };
   }
